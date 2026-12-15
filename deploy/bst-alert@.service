@@ -1,0 +1,6 @@
+[Unit]
+Description=BST local failure notification
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/wall "BST failed (%i). Check systemctl status and journalctl."

@@ -1,0 +1,21 @@
+[Unit]
+Description=BST opt-in publication
+ConditionPathExists=/etc/bst/github-url
+OnFailure=bst-alert@%n.service
+
+[Service]
+Type=oneshot
+User=bst-publish
+Group=bst-read
+WorkingDirectory=/var/lib/bst-publish/repo
+ExecStart=/usr/bin/python -ISB -c "import sys,runpy;sys.path.append('/opt/bst/current');runpy.run_module('bst.publish',run_name='__main__')"
+Environment=GIT_TERMINAL_PROMPT=0
+Environment="GIT_SSH_COMMAND=/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
+UMask=0077
+TimeoutStartSec=8min
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ReadWritePaths=/var/lib/bst-publish/repo
+InaccessiblePaths=-/etc/bst/api-key

@@ -1,0 +1,69 @@
+"""Run only as the publisher UID in an enrolled, dedicated working tree."""
+import fcntl
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+from .history import atomic, validate, LIMIT
+from .model import require
+
+FILE = "docs/data.json"
+
+
+def git(*args):
+    return subprocess.run(["git", "-c", "core.hooksPath=/dev/null", *args],
+                          check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          timeout=120).stdout.decode().strip()
+
+
+def send(commit):
+    # No implicit push URLs or refspecs. The owner pins an SSH URL outside the repo.
+    url = Path("/etc/bst/github-url").read_text().strip()
+    require(re.fullmatch(r"git@github\.com:[A-Za-z0-9-]+/[A-Za-z0-9_-]+\.git", url))
+    git("push", url, commit + ":refs/heads/main")
+
+
+def publish(source, transport=send):
+    directory = Path(".git")
+    with (directory / "bst.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        anchor = directory / "bst-approved"
+        pending = directory / "bst-pending"
+        require(git("symbolic-ref", "HEAD") == "refs/heads/main")
+        require(not any((directory / k).exists() for k in
+                        ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"]))
+        head = git("rev-parse", "HEAD")
+        require(not git("status", "--porcelain", "--untracked-files=all"))
+        if pending.exists():
+            require(head == pending.read_text())
+            transport(head)
+            atomic(anchor, head.encode())
+            pending.unlink()
+        require(anchor.read_text().strip() == head)
+        target = Path(FILE)
+        require(not target.is_symlink() and not target.parent.is_symlink() and target.is_file())
+        require(git("ls-files", "--", FILE) == FILE)
+        require(not source.is_symlink() and source.is_file() and source.stat().st_size <= LIMIT)
+        content = source.read_bytes()
+        validate(json.loads(content))
+        if target.read_bytes() == content:
+            return
+        atomic(target, content)
+        git("add", "--", FILE)
+        require(git("diff", "--cached", "--name-only") == FILE)
+        git("commit", "--only", "-m", "Update BST history", "--", FILE)
+        commit = git("rev-parse", "HEAD")
+        require(git("rev-parse", "HEAD^") == head and git("diff", "--name-only", head, commit) == FILE)
+        atomic(pending, commit.encode())
+        transport(commit)
+        atomic(anchor, commit.encode())
+        pending.unlink()
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        publish(Path("/var/lib/bst/data.json"))
+    except Exception as error:
+        raise SystemExit("BST publication failed: " + type(error).__name__) from None
