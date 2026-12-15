@@ -1,3 +1,4 @@
 1. Puste repo, main. Harmonogram użytkownika CRDR potwierdzony 18:00. Plan pracy offline — kolektor → fixtures → UI → publikator → testy → instrukcje.
 2. Kolektor i syntetyczne 46 pomiarów przechodzą walidację. Następnie UI i testy granic.
 3. Widoki PL/EN oraz publikator z kotwicą commita. systemd-analyze verify OK, pierwszy test Firefox OK. Do poprawy odstępy na Pearl, separacja importu, przegląd i dokumentacja.
+4. Odbiór lokalny ukończony. 9 testów unittest, metryki Node, Firefox BiDi (375/768/1366 px, 11 500 perspektyw w powiększonej próbce), kontrola CLI i jednostek oraz DST przeszły. Zrzuty lokalne w artifacts/. Dane demo są odrębne od importu i live. Przed produkcją pozostają kroki właściciela z OPERATIONS.md, w tym test oficjalnego API, prywatne wdrożenie, zgody i osobna autoryzacja wysyłki. Nie włączono żadnej usługi ani publikacji. Grafiki zastępcze do czasu wyjaśnienia praw. Przy dłuższej historii zaplanować segmentację JSON.
