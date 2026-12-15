@@ -1,0 +1,10 @@
+__pycache__/
+.bst*/
+.venv/
+.env*
+*.key
+*.pem
+*.sqlite*
+*.log
+node_modules/
+artifacts/
