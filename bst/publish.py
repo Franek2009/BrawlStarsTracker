@@ -1,10 +1,11 @@
-"""Run only as the publisher UID in an enrolled, dedicated working tree."""
+"""Run only in the enrolled, dedicated publication working tree."""
 import fcntl
 import json
 import os
 import re
 import subprocess
 from pathlib import Path
+from . import paths
 from .history import atomic, validate, LIMIT
 from .model import require
 
@@ -17,14 +18,12 @@ def git(*args):
                           timeout=120).stdout.decode().strip()
 
 
-def send(commit):
+def send(commit, url):
     # No implicit push URLs or refspecs. The owner pins an SSH URL outside the repo.
-    url = Path("/etc/bst/github-url").read_text().strip()
-    require(re.fullmatch(r"git@github\.com:[A-Za-z0-9-]+/[A-Za-z0-9_-]+\.git", url))
     git("push", url, commit + ":refs/heads/main")
 
 
-def publish(source, transport=send):
+def publish(source, transport):
     directory = Path(".git")
     with (directory / "bst.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -61,9 +60,17 @@ def publish(source, transport=send):
         pending.unlink()
 
 
+def main():
+    url = paths.config("github-url").read_text().strip()
+    require(re.fullmatch(r"git@github\.com:[A-Za-z0-9-]+/[A-Za-z0-9_-]+\.git", url))
+    require(Path.cwd() == Path.home() / ".local/share/bst-publish/repo")
+    source = paths.private(paths.state(), 0o700) / "data.json"
+    publish(paths.private(source, 0o600), lambda commit: send(commit, url))
+
+
 if __name__ == "__main__":
     os.umask(0o077)
     try:
-        publish(Path("/var/lib/bst/data.json"))
+        main()
     except Exception as error:
         raise SystemExit("BST publication failed: " + type(error).__name__) from None

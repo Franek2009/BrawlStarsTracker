@@ -1,25 +1,24 @@
 [Unit]
 Description=BST daily collector
-Wants=network-online.target
-After=network-online.target
 OnSuccess=bst-publish.service
 OnFailure=bst-alert@%n.service
 
 [Service]
 Type=oneshot
-User=bst-sync
-Group=bst-read
 UMask=0077
-LoadCredential=bst:/etc/bst/api-key
-WorkingDirectory=/opt/bst/current
-ExecStart=/usr/bin/python -ISB -c "import sys,runpy;sys.path.append('/opt/bst/current');runpy.run_module('bst',run_name='__main__')" sync --root /var/lib/bst
+LoadCredential=bst:%h/.config/bst/api-token
+WorkingDirectory=%h/.local/lib/bst/current
+ExecStart=/usr/bin/python -ISB -c "import os,sys,runpy;sys.path.append(os.getcwd());runpy.run_module('bst',run_name='__main__')" sync --root %h/.local/share/bst
 TimeoutStartSec=12min
 MemoryMax=768M
 LimitCORE=0
 NoNewPrivileges=yes
+PrivateUsers=yes
 ProtectSystem=strict
-ProtectHome=yes
+ProtectHome=read-only
 PrivateTmp=yes
 PrivateDevices=yes
-ReadWritePaths=/var/lib/bst
+ReadWritePaths=%h/.local/share/bst
+InaccessiblePaths=-%h/.ssh -%h/.local/share/bst-publish
+UnsetEnvironment=SSH_AUTH_SOCK GIT_ASKPASS SSH_ASKPASS
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

@@ -2,7 +2,7 @@ import argparse
 import json
 import os
 from pathlib import Path
-from . import client, history
+from . import client, history, paths
 
 
 def main():
@@ -11,7 +11,7 @@ def main():
     parser.add_argument("file", nargs="?", type=Path)
     parser.add_argument("--root", type=Path, default=None)
     args = parser.parse_args()
-    args.root = args.root or Path(".bst-import" if args.action == "import" else ".bst")
+    args.root = args.root or (Path(".bst-import") if args.action == "import" else paths.state())
     os.umask(0o077)
     if args.action == "dry-run":
         print("Offline: catalog + two profiles + two logs → SQLite → data.json. No publication.")
@@ -30,8 +30,12 @@ def main():
             history.validate(data, data["demo"])
         else:
             history.run(args.root, lambda: data, offline=True)
+    elif args.action == "sync":
+        paths.config("api-token")
+        paths.private(args.root, 0o700)
+        history.run(args.root, client.collect)
     else:
-        history.run(args.root, client.collect if args.action == "sync" else None)
+        history.run(args.root)
     print("BST OK")
 
 

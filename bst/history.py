@@ -11,13 +11,11 @@ from .model import TAGS, encode, match, profile, require, roster
 LIMIT = 64 * 1024**2
 
 
-def atomic(path, content, shared=False):
+def atomic(path, content):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
         try:
             file.write(content)
             file.flush()
-            if shared:
-                os.fchmod(file.fileno(), 0o640)
             os.fsync(file.fileno())
             os.replace(file.name, path)
         finally:
@@ -27,7 +25,7 @@ def atomic(path, content, shared=False):
 
 @contextmanager
 def locked(root):
-    root.mkdir(exist_ok=True, parents=True)
+    root.mkdir(mode=0o700, exist_ok=True, parents=True)
     with (root / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
@@ -136,4 +134,4 @@ def run(root, source=None, *, offline=False):
             atomic(root / "checked", when.encode())
         target = root / "data.json"
         if not target.exists() or target.read_bytes() != content:
-            atomic(target, content, shared=True)
+            atomic(target, content)

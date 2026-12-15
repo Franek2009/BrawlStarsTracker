@@ -1,67 +1,205 @@
-# Instrukcja właściciela • Arch Linux
+# BST na Arch Linuxie • systemd użytkownika i Fish
 
-Poniższe czynności są przeznaczone do ręcznego wdrożenia po przeglądzie. Nie uruchamiaj usługi z katalogu roboczego. Nie konfiguruj publikacji podczas pierwszych prób.
+Wykonuje właściciel w swojej sesji graficznej lub terminalu, bez administratora, poza sesją Codexa. Wszystkie bloki zakładają Fish 4 i zwykłe katalogi bez dowiązań (wyjątkiem jest jawne dowiązanie current). Wykonuj kolejne etapy po sprawdzeniu powodzenia poprzednich. Pierwsze uruchomienie nie wymaga GitHuba.
 
-## Separacja i wydanie
+## Granice ochrony
 
-1. Użyj odrębnych kont systemowych bez logowania bst-sync i bst-publish oraz wspólnej grupy bst-read. Prywatny HOME wydawcy to /var/lib/bst-publish. Konto Codexa nie może mieć dostępu do tych kont, grupy, ich sesji, agentów SSH, kopii zapasowych, katalogów zapisu ani praw administracyjnych. Użytkownik z prawem zmiany jednostki, plików wydania lub przejęcia UID może przejąć sekret. Samo chmod 600, zmienne procesu czy LoadCredential nie chronią przed wszystkimi procesami tego samego UID ani rootem. Jeśli sesja ma uprawnienia administracyjne, przenieś wykonanie na osobny host/VM bez współdzielonych katalogów i poświadczeń.
-2. Przejrzyj przypięty lokalny commit, w tym testy i jednostki. Przygotuj archiwum jako zwykły użytkownik, np. `git archive --format=tar HEAD bst deploy > .bst-release.tar`. Przenieś do prywatnego katalogu administratora, sprawdź sumę, zawartość, brak dowiązań i zgodność z zaakceptowanym commitem przed rozpakowaniem. Nie wykonuj jako root skryptów z workspace. Wydanie musi zawierać /opt/bst/releases/ID/bst/*.py. Ustaw własność root:root, katalogi 0755, pliki 0644. Administrator przełącza dowiązanie /opt/bst/current na zatwierdzony katalog. Python startuje z -ISB i dodaje tylko tę zaufaną ścieżkę do standardowych. Prywatny katalog konfiguracyjny /etc/bst ma należeć do root, z prawem przejścia dla bst-read (0710, root:bst-read).
-3. Przygotuj /var/lib/bst jako bst-sync:bst-read, tryb 0710. Nie dawaj grupie prawa zapisu. Plik data.json ma 0640, reszta jest prywatna dla kolektora (umask 0077). Nie twórz dowiązań w katalogu stanu. /var/lib/bst-publish ma być 0700 i należeć wyłącznie do wydawcy. Nie umieszczaj tam klucza API.
-4. Uzyskaj własny klucz w [portalu Supercell](https://developer.brawlstars.com/) i dopasuj do dozwolonego publicznego IP. Poza sesją Codexa w zaufanej konsoli administratora utwórz nowy /etc/bst/api-key jako root:root 0600, bez kopii edytora. Możesz użyć poniższego przykładu w Bash wyłącznie przy pierwszym utworzeniu. Wklej sekret w ukrytym monicie. Nie używaj śledzenia powłoki ani zapisu ekranu.
+- Ten sam UID uruchamia dwie osobne usługi. Tylko kolektor otrzymuje `LoadCredential=bst:%h/.config/bst/api-token`. Python sprawdza właściciela, typ i tryb źródła, a treść pobiera wyłącznie z pliku bst w CREDENTIALS_DIRECTORY. Prawa są sprawdzane przy starcie Pythona, już po przygotowaniu poświadczenia przez menedżera.
+- Katalog konfiguracji i stan mają 0700, plik klucza i nowo utworzone pliki stanu 0600. To ogranicza innych użytkowników. **Każdy proces o tym samym UID poza piaskownicą może potencjalnie odczytać klucz, podmienić kod, jednostki i konfigurację publikacji.** Kopia wydania chroni przed przypadkowym wykonaniem zmian w workspace. Nie jest granicą zaufania wobec innego procesu użytkownika. Nie udostępniaj sesji niezaufanym programom. Po podejrzeniu wycieku unieważnij klucz w portalu.
+- Kolektor działa z zatwierdzonego ~/.local/lib/bst/current, z Pythonem -ISB i bez importowania pakietów z workspace. Jego zapisy trwałe ograniczono do ~/.local/share/bst. Ukryto katalog SSH i kopię publikacyjną oraz usunięto zmienną agenta SSH. Publikator importuje to samo wydanie, pracuje w dedykowanym repozytorium i nie dostaje poświadczenia API. Ma przesłonięte ścieżki klucza, bazy i ostatniego prywatnego pakietu. To częściowa ochrona procesów usług, a nie izolacja całego konta.
+- Weryfikacja offline na Arch, systemd 262.2, wykazała obsługę seccomp, aktywny kontroler memory w poddrzewie użytkownika i możliwość utworzenia nieuprzywilejowanych przestrzeni nazw użytkownika i montowań. Sprawdzono lokalne strony podręcznika [systemd.exec](https://man.archlinux.org/man/systemd.exec.5.en) i [systemd.timer](https://man.archlinux.org/man/systemd.timer.5.en), parser jednostek i analizę statyczną. Nie przeprowadzono startu usług ani sprawdzenia rzeczywistych montowań lub dostarczenia sekretu.
+- UMask, LimitCORE, NoNewPrivileges i limity czasu mają zastosowanie do usług użytkownika. RestrictAddressFamilies wymaga seccomp i wspieranej architektury. MemoryMax wymaga delegowanego kontrolera pamięci. PrivateUsers, PrivateTmp, PrivateDevices, ProtectSystem=strict, ProtectHome=read-only i listy dozwolonych lub ukrytych ścieżek korzystają z przestrzeni nazw. Dom pozostaje czytelny poza ukrytymi ścieżkami. ProtectHome=yes odciąłby też wydanie i dane. Nie zakładamy dostępności systemowej polityki urządzeń BPF. W razie błędu NAMESPACE sprawdź konfigurację hosta, nie usuwaj zabezpieczeń w ciemno.
 
-```bash
-( set +x
-  umask 077
-  set -C
-  IFS= read -rs -p 'BST API key: ' bst_value &&
-    test -n "$bst_value" &&
-    builtin printf '%s' "$bst_value" > /etc/bst/api-key
-)
-```
+## 1. Sprawdzenie i zatwierdzenie wersji
 
-[LoadCredential](https://man.archlinux.org/man/systemd.exec.5.en) udostępnia kopię pod nazwą bst w CREDENTIALS_DIRECTORY tylko usłudze kolektora. Klucz nie jest argumentem ani zmienną środowiskową. Proces korzysta z dokładnie jednego hosta api.brawlstars.com i TLS z weryfikacją. http.client nie podąża za przekierowaniami. Po podejrzeniu wycieku unieważnij klucz w portalu i utwórz nowy. Nie przesyłaj klucza ani plików prywatnych do zgłoszeń.
+Przejdź do katalogu projektu. Wymagane są Python 3.11+, tzdata, Git, systemd i standardowe narzędzia Arch. notify-send z libnotify obsługuje opcjonalne powiadomienia graficzne. Brak demona powiadomień nie blokuje zapisu w dzienniku.
 
-## Pierwsze uruchomienie bez publikacji
-
-Administrator kopiuje cztery zatwierdzone pliki deploy/bst* do /etc/systemd/system jako root:root 0644. Upewnij się, że nie istnieje /etc/bst/github-url. Brak pliku blokuje publikator. Zostaw timer wyłączony. Wykonaj ręcznie
-
-```sh
-systemd-analyze verify /etc/systemd/system/bst*
-systemctl daemon-reload
-systemctl start bst-sync.service
-systemctl status bst-sync.service bst-publish.service
-journalctl -u bst-sync.service -n 20 --no-pager
-```
-
-Usługa oneshot po sukcesie może być inactive. Sprawdź Result oraz ExecMainStatus przez systemctl show. Jedynie na zaufanym hoście jako operator z prawem odczytu sprawdź czas /var/lib/bst/checked. Walidację uruchom z zatwierdzonego wydania bez przekazywania klucza
-
-```sh
-/usr/bin/python -ISB -c "import sys,runpy;sys.path.append('/opt/bst/current');runpy.run_module('bst',run_name='__main__')" validate /var/lib/bst/data.json
-```
-
-Prywatnie porównaj latest-private.json z data.json. Sprawdź tagi w ustalonej kolejności, kompletność katalogu, nazwę PEARL dla 16000072, strukturę dat, typy ekwipunku, jednostki czasu, znaczenie Ranked, tagi drużyn, wyniki, Star Player, Showdown i brak obcych identyfikatorów w eksporcie. Jeśli API różni się od adaptera, popraw kod na syntetycznej próbce, ponów testy i wdrożenie. Nie publikuj surowych próbek. Pierwsze pobranie tworzy jedną parę profili i może zawierać wcześniejsze realne mecze z okna API. Po kolejnym pobraniu sprawdź deduplikację i stabilność eksportu. Podgląd lokalny wykonaj w prywatnej kopii docs z samym zatwierdzonym data.json.
-
-## Timer i błędy
-
-W zwykłej sesji właściciela porównaj godzinę przez `systemctl --user show crdr-cards.timer -p TimersCalendar --value`. Podczas przygotowania odczytano 18:00. W razie potrzeby zmień tylko OnCalendar w bst-sync.timer, pozostaw Europe/Warsaw. Po ręcznej weryfikacji administrator może wykonać
-
-```sh
+```fish
+cd ~/Projects/Python/BrawlStarsTracker
+git status --short --branch
+set bst_rev (git rev-parse --verify HEAD)
+git log -1 --oneline $bst_rev
+git ls-tree -r $bst_rev -- bst deploy
+python -B -m unittest -v
+env SYSTEMD_UNIT_PATH="$PWD/deploy:/usr/lib/systemd/user" systemd-analyze --user --man=no verify deploy/bst*
+env SYSTEMD_UNIT_PATH="$PWD/deploy:/usr/lib/systemd/user" systemd-analyze --user --offline=yes security deploy/bst-sync.service deploy/bst-publish.service
 systemd-analyze calendar '*-*-* 18:00:00 Europe/Warsaw'
-systemctl enable --now bst-sync.timer
-systemctl list-timers bst-sync.timer
 ```
 
-[Persistent](https://man.archlinux.org/man/systemd.timer.5.en) umożliwia pojedyncze nadrobienie pominiętego terminu po włączeniu, bez odtwarzania historii wyłączonego komputera. Lokalna godzina uwzględnia DST. network-online nie gwarantuje Internetu. Błąd trafia do dziennika i uruchamia lokalny wall dla zalogowanych terminali, bez gwarancji powiadomienia graficznego. Po naprawie ponów systemctl start bst-sync.service albo zaczekaj do kolejnego dnia.
+Sprawdź kod dokładnie tej rewizji, w tym obsługę poświadczeń i publikacji. Testy dotyczą katalogu roboczego, więc wydawaj z czystego drzewa. Przy pierwszym wdrożeniu upewnij się, że nie istnieją wcześniejsze jednostki BST, nadpisania ani plik github-url. Do porównania godziny CRDR wystarcza `systemctl --user show crdr-cards.timer -p TimersCalendar --value`. W czasie przygotowania harmonogramu potwierdzono 18:00.
 
-- HTTP 400/404 — sprawdź ręcznie tag i kontrakt. 401/403 — ważność klucza i IP. 429 i 5xx — do trzech prób z opóźnieniem, Retry-After powyżej minuty kończy pracę bez wcześniejszego ponowienia. Błędy sieci mają limit trzech prób i timeout operacji 12 s. Odpowiedź do 8 MiB. Brak automatycznego obchodzenia limitów.
-- Błędna odpowiedź lub brak części pakietu zatrzymuje aktualizację. Log zawiera klasę błędu albo status HTTP. Przy awarii zapisu po transakcji baza może być nowsza od eksportu. Wtedy jako bst-sync z zatwierdzonego wydania użyj polecenia walidacji powyżej, zamieniając końcówkę po cudzysłowie na `export --root /var/lib/bst`. Eksport nie odtwarza prywatnego ostatniego pakietu. Blokada flock zwalnia się po zamknięciu procesu.
-- Przed aktualizacją zatrzymaj timer, poczekaj na zakończenie usług, wykonaj prywatną kopię spójnej bazy history.sqlite i eksportu. Zabezpiecz kopie jak dane prywatne. Nie archiwizuj bez potrzeby kolejnych surowych odpowiedzi. Przy uszkodzeniu zachowaj stan do diagnostyki, odtwórz ostatnią zgodną bazę z kopii, sprawdź prawa, wykonaj export i validate. Nie cofaj samoczynnie historii Git. Wdrażaj kolejne wersje w nowym katalogu, przełącz current, zaktualizuj zatwierdzone jednostki, wykonaj daemon-reload i test ręczny przed ponownym włączeniem timera.
-- Monitoruj rozmiar i wolne miejsce. Pełny JSON ma limit 64 MiB i jest wczytywany do pamięci. Usługa ma MemoryMax=768M i może osiągnąć ten limit wcześniej. Przed osiągnięciem limitów trzeba podzielić eksport na okresy i przetestować urządzenia docelowe. Nie ma automatycznego kasowania historii.
+## 2. Instalacja zatwierdzonej kopii i jednostek
 
-## Publikacja dopiero po odrębnej autoryzacji
+Pozostań w tym samym Fish z ustawionym bst_rev. Funkcja pobiera pliki wyłącznie z lokalnego commita. Przy aktualizacji najpierw zatrzymaj timer, poczekaj na zakończenie usług i wykonaj kopię stanu według sekcji 6. Funkcja zastępuje wymienione jednostki BST. Nie włącza timera ani publikacji.
 
-1. Po zgodzie obu osób na jawność danych i przeglądzie polityki fanowskiej właściciel sam tworzy repozytorium i publikuje zaakceptowaną gałąź main. W ustawieniach Pages wybierz publikację z gałęzi main i folderu /docs. Zweryfikuj ścieżkę podkatalogu, prawidłowe oznaczenie demo i brak prywatnych plików w całej historii. Nie są potrzebne Actions do pobierania danych.
-2. Jako bst-publish przygotuj niezależną, zaufaną kopię w /var/lib/bst-publish/repo z czystym main równym zaakceptowanemu zdalnemu main. Nie współdziel .git z edytorem. Zweryfikuj tożsamość dla tego UID, konfigurację Git, brak przekierowań URL, dodatkowych filtrów i niestandardowych mechanizmów uwierzytelniania. Użyj dedykowanego klucza SSH ograniczonego do jednego repozytorium i sprawdzonego known_hosts w prywatnym HOME wydawcy. Zapis do repozytorium przyznaje szersze prawa niż zapis jednego pliku. Allowlista ogranicza kod, nie uprawnienia przejętego konta.
-3. Po sprawdzeniu zgodności lokalnego i opublikowanego HEAD, braku operacji w toku i braku bst-pending wykonaj w dedykowanej kopii jako wydawca `git rev-parse HEAD > .git/bst-approved`. Ta kotwica poświadcza ręcznie zaakceptowaną podstawę. Administrator aktywuje wysyłkę przez utworzenie /etc/bst/github-url (root:bst-read 0640) zawierającego jeden adres w formacie `git@github.com:OWNER/REPO.git`. Usunięcie pliku wyłącza kolejne publikacje. Nie zmieniaj celu z oczekującym commitem.
-4. Po udanym sync systemd wywołuje bst-publish.service. Publikator sprawdza blokadę, stan Git, schemat, flagę demo i treść. Commit obejmuje wyłącznie śledzony docs/data.json. Niezmienione dane nie powodują commita. Przy błędzie wysyłki zachowuje lokalny commit i .git/bst-pending. Po usunięciu przyczyny ponów `systemctl start bst-publish.service` bez ponownego API. Sprawdź journalctl -u bst-publish.service. Stan oczekujący wysyłany jest najpierw, także po utracie potwierdzenia poprzedniej próby.
-5. Konflikt, nieoczekiwany HEAD, przerwanie między commitem a zapisem znacznika lub brudne drzewo wymagają interwencji. Wyłącz publikację, zachowaj kopię, porównaj różnice i uzgodnij historię ręcznie. Bez wymuszania wysyłki i resetów. Po zmianach kodu na main również przygotuj zgodną kopię i ponownie zatwierdź podstawę. Nie usuwaj oczekujących zmian w ciemno. Do czasu naprawy lokalne zbieranie może działać oddzielnie.
+```fish
+function bst_install_release --argument-names rev
+    test (count $argv) -eq 1; or return 1
+    set -l base "$HOME/.local/lib/bst"
+    set -l units "$HOME/.config/systemd/user"
+    set -l state "$HOME/.local/share/bst"
+    set -l cfg "$HOME/.config/bst"
+    for path in "$cfg" "$state" "$base"
+        test ! -L "$path"; or return 1
+    end
+    test ! -e "$cfg/github-url"; or return 1
+    install -d -m 0700 "$base/releases" "$cfg" "$state"; or return 1
+    mkdir -p "$units"; or return 1
+    set -l dst (mktemp -d "$base/releases/$rev.XXXXXXXX"); or return 1
+    git archive --format=tar --output="$dst/source.tar" "$rev" -- bst deploy; or return 1
+    tar -xf "$dst/source.tar" -C "$dst"; or return 1
+    rm -- "$dst/source.tar"; or return 1
+    env SYSTEMD_UNIT_PATH="$dst/deploy:/usr/lib/systemd/user" systemd-analyze --user --man=no verify "$dst"/deploy/bst*; or return 1
+    for name in bst-sync.service bst-sync.timer bst-publish.service bst-alert@.service
+        install -m 0600 "$dst/deploy/$name" "$units/$name"; or return 1
+    end
+    ln -s "$dst" "$dst/activate"; or return 1
+    mv -Tf "$dst/activate" "$base/current"; or return 1
+    systemctl --user daemon-reload; or return 1
+    readlink "$base/current"
+end
+bst_install_release $bst_rev
+```
+
+Jeśli funkcja przerwie się, nie uruchamiaj usług do czasu sprawdzenia i ponownej instalacji spójnego wydania. Nie instaluj drop-inów ze środowiska roboczego. Sprawdź, czy `readlink` wskazuje na zaakceptowaną rewizję.
+
+## 3. Klucz właściciela
+
+Utwórz klucz w [portalu Supercell](https://developer.brawlstars.com/) dla właściwego publicznego IP. W zaufanej konsoli bez nagrywania uruchom osobny Fish przez `fish --private --no-config`. Wklej poniższy blok, a następnie wywołaj funkcję osobną komendą. Wartość wprowadź wyłącznie w ukrytym monicie. Funkcja nie zastępuje istniejącego pliku. Zmienna jest lokalna, nieeksportowana, a printf jest wbudowany w Fish.
+
+```fish
+function bst_write_token
+    set -l file "$HOME/.config/bst/api-token"
+    test ! -e "$file"; and test ! -L "$file"; or return 1
+    umask 077
+    read --silent --local --prompt-str 'Klucz BST: ' bst_secret; or return 1
+    test -n "$bst_secret"; or return 1
+    builtin printf '%s' "$bst_secret" >? "$file"; or return 1
+    set -e bst_secret
+    chmod 0600 "$file"
+end
+```
+
+```fish
+bst_write_token
+```
+
+Sprawdź wyłącznie metadane. Zamknij prywatną powłokę.
+
+```fish
+stat -c '%a %U %n' ~/.config/bst ~/.config/bst/api-token ~/.local/share/bst
+exit
+```
+
+Oczekiwane tryby to 700, 600, 700. Po rotacji unieważnij stary klucz, bezpiecznie wycofaj poprzedni plik i powtórz krok 3. Nie przechowuj kopii tokena w projekcie lub kopii historii.
+
+## 4. Pierwsze pobranie z rzeczywistego API bez publikacji
+
+Ten etap rozpoczyna ruch sieciowy. Nie uruchamiaj go w sesji Codexa. Brak pliku github-url wyłącza publikację. Zacznij od ręcznego pobrania z wyłączonym timerem.
+
+```fish
+test ! -e ~/.config/bst/github-url; and systemctl --user start bst-sync.service
+systemctl --user show bst-sync.service -p Result -p ExecMainStatus
+systemctl --user status bst-sync.service bst-publish.service --no-pager
+journalctl --user -u bst-sync.service -n 20 --no-pager
+```
+
+Oczekuj Result=success i ExecMainStatus=0. Zakończony oneshot może być inactive, a publikator pominięty przez warunek. Zweryfikuj czas pobrania i schemat z zaakceptowanej kopii bez przekazywania klucza.
+
+```fish
+function bst_local_check --argument-names action
+    contains -- "$action" validate export; or return 1
+    set -l state "$HOME/.local/share/bst"
+    set -l args validate "$state/data.json"
+    if test "$action" = export
+        set args export --root "$state"
+    end
+    /usr/bin/python -ISB -c "import sys,runpy;sys.path.append(sys.argv.pop(1));runpy.run_module('bst',run_name='__main__')" "$HOME/.local/lib/bst/current" $args
+end
+cat ~/.local/share/bst/checked
+bst_local_check validate
+```
+
+Prywatnie porównaj latest-private.json z data.json. Sprawdź zgodność obu tagów, kompletność katalogu, nazwę PEARL dla 16000072, strukturę dat, typy wyposażenia, jednostki czasu, znaczenie Ranked, tagi drużyn, wyniki, Star Player, Showdown i brak obcych identyfikatorów w eksporcie. Nie udostępniaj surowego pakietu. Pierwszy zapis może zawierać wcześniejsze realne mecze z okna API. Po kolejnym pobraniu sprawdź deduplikację i stabilność eksportu. Jeśli API różni się od adaptera, popraw kod na syntetycznej próbce, ponów testy i wdrożenie. Do podglądu użyj prywatnej kopii docs z samym zatwierdzonym data.json. Nigdy nie wystawiaj całego katalogu stanu przez HTTP.
+
+## 5. Codzienna synchronizacja i powiadomienia
+
+Po udanym odbiorze wykonaj
+
+```fish
+systemctl --user enable --now bst-sync.timer
+systemctl --user list-timers bst-sync.timer --no-pager
+systemctl --user show bst-sync.timer -p NextElapseUSecRealtime -p LastTriggerUSec
+loginctl show-user (id -u) -p Linger
+```
+
+Harmonogram to 18:00 Europe/Warsaw z uwzględnieniem DST i tolerancją AccuracySec=1min. Timer działa tylko przy aktywnym menedżerze użytkownika. Przy Linger=no po pełnym wylogowaniu może on się zakończyć. Persistent=true nadrabia pojedynczym wywołaniem pominięty termin po ponownym uruchomieniu timera, np. przy logowaniu. Nie odtwarza brakujących pomiarów ani nie wybudza komputera. Instrukcja nie zmienia ustawień logowania.
+
+Pierwsza aktywacja może od razu zainicjować nadrobienie. Brak odpowiednika network-online.target w lokalnym menedżerze użytkownika. Błędy trafiają do dziennika użytkownika i wyzwalają bst-alert@, który próbuje wysłać lokalne powiadomienie przez notify-send, jeśli działa sesja graficzna. Po naprawie ponów ręcznie synchronizację poleceniem z kroku 4 albo zaczekaj do kolejnego dnia.
+
+## 6. Obsługa awarii i aktualizacje
+
+- HTTP 400/404 — sprawdź tag i kontrakt. 401/403 — ważność klucza i IP. 429 i 5xx — do trzech prób z opóźnieniem. Retry-After powyżej minuty kończy pracę bez wcześniejszego ponowienia. Błędy sieci mają limit trzech prób i timeout operacji 12 s. Odpowiedź do 8 MiB. Jedynym hostem jest api.brawlstars.com z weryfikacją TLS, bez podążania za przekierowaniami.
+- Błędna odpowiedź lub brak części pakietu zatrzymuje aktualizację. Log zawiera klasę błędu albo status HTTP. Przy awarii zapisu po transakcji baza może być nowsza od eksportu. Blokada flock zwalnia się po zamknięciu procesu. Błąd CREDENTIALS wymaga sprawdzenia ścieżki, właściciela, praw dostępu i wersji systemd.
+- Przed aktualizacją wyłącz publikację według sekcji 7, jeśli była skonfigurowana. Zatrzymaj timer i sprawdź, czy obie usługi zakończyły pracę. Nie przerywaj trwającej synchronizacji lub wysyłki.
+
+```fish
+systemctl --user disable --now bst-sync.timer
+systemctl --user show bst-sync.service bst-publish.service -p ActiveState -p SubState
+readlink ~/.local/lib/bst/current
+```
+
+Po zakończeniu usług i bez równoległych operacji ręcznych zapisz poprzednią ścieżkę wydania oraz kopię spójnej bazy i eksportu (jeśli już istnieją).
+
+```fish
+set bst_backup (mktemp -d "$HOME/.local/share/bst-backup.XXXXXXXX")
+and cp -p ~/.local/share/bst/history.sqlite ~/.local/share/bst/data.json "$bst_backup/"
+and echo "$bst_backup"
+```
+
+Przy uszkodzeniu zachowaj istniejący stan do diagnostyki. Odtwórz zgodną bazę z kopii do pustego katalogu stanu 0700, z trybem pliku 0600. Użyj funkcji z kroku 4 w tej samej sesji Fish (albo ponownie wczytaj definicję).
+
+```fish
+bst_local_check export
+and bst_local_check validate
+```
+
+Eksport nie odtwarza ostatniego prywatnego pakietu ani czasu checked. Nie cofaj samoczynnie historii Git. Przy aktualizacji powtórz kroki 1 i 2 z nową rewizją, pomiń tworzenie klucza, wykonaj odbiór ręczny i włącz timer. W razie problemu analogicznie zainstaluj wcześniej zatwierdzoną rewizję zgodną z bazą. Nie kasuj historii przy zmianie wersji.
+
+Monitoruj wolne miejsce. Pełny JSON ma limit 64 MiB i jest wczytywany do pamięci. Przy aktywnym kontrolerze MemoryMax=768M może zostać osiągnięty wcześniej. Przed osiągnięciem limitów trzeba podzielić eksport na okresy i przetestować urządzenia docelowe.
+
+## 7. Osobna, przyszła autoryzacja publikacji
+
+Pomiń tę sekcję podczas pierwszej konfiguracji. Plik ~/.config/bst/github-url jest przełącznikiem publikacji. Jego utworzenie włącza możliwość wysłania zmian po udanym sync. Nie jest wymagany do zbierania danych.
+
+1. Po zgodzie obu graczy i sprawdzeniu zasad fanowskich właściciel sam tworzy repozytorium i publikuje zaakceptowaną gałąź main. W Pages wybierz main i folder /docs. Zweryfikuj ścieżki i brak prywatnych plików w całej historii.
+2. Przygotuj niezależną zaufaną kopię w ~/.local/share/bst-publish/repo z oddzielnym katalogiem .git i czystym main równym zaakceptowanemu zdalnemu main. Nie współdziel drzewa roboczego z edytorem. Zweryfikuj istniejącą tożsamość Git, brak przekierowań URL, dodatkowych filtrów i niestandardowych mechanizmów uwierzytelniania. Użyj dedykowanego dostępu SSH do pojedynczego repozytorium, ze sprawdzonym known_hosts. Wymagany jest tryb bez monitów. Allowlista ogranicza kod, nie uprawnienia przejętego konta.
+3. Po sprawdzeniu zgodności lokalnego i opublikowanego HEAD, braku operacji w toku i braku bst-pending wykonaj poniższe polecenia w Fish. Zastąp OWNER/REPO właściwym adresem. Nie wprowadzaj żadnych sekretów. Komendy inicjują kotwicę zaakceptowanej podstawy tylko przy pierwszym wdrożeniu.
+
+```fish
+cd ~/.local/share/bst-publish/repo
+and test (git branch --show-current) = main
+and test -z "$(git status --porcelain --untracked-files=all)"
+and test ! -e .git/bst-pending
+and git rev-parse --verify HEAD >? .git/bst-approved
+and begin
+    umask 077
+    builtin printf '%s\n' 'git@github.com:OWNER/REPO.git' >? ~/.config/bst/github-url
+end
+```
+
+4. Po udanym sync systemd wywołuje bst-publish.service. Publikator sprawdza blokadę, stan Git, schemat, flagę demo i treść. Commit obejmuje wyłącznie śledzony docs/data.json. Niezmienione dane nie powodują commita. Przy błędzie wysyłki zachowuje lokalny commit i .git/bst-pending. Po usunięciu przyczyny ponów publikację bez ponownego API.
+
+```fish
+systemctl --user start bst-publish.service
+journalctl --user -u bst-publish.service -n 20 --no-pager
+```
+
+5. Aby wyłączyć kolejne publikacje bez usuwania zapisanego adresu, wykonaj poniższe polecenie. Nie zatrzyma ono już rozpoczętej wysyłki.
+
+```fish
+mv -n ~/.config/bst/github-url ~/.config/bst/github-url.disabled
+and test ! -e ~/.config/bst/github-url
+```
+
+Jeśli docelowy plik już istnieje, zachowaj oba adresy i ręcznie rozwiąż konflikt. Nie zmieniaj celu z oczekującym commitem. Konflikt, nieoczekiwany HEAD, przerwanie między commitem a zapisem znacznika lub brudne drzewo wymagają interwencji. Zachowaj kopię, porównaj różnice i uzgodnij historię ręcznie. Bez wymuszania wysyłki i resetów. Po zmianach kodu na main przygotuj zgodną kopię i ponownie zatwierdź podstawę. Nie usuwaj oczekujących zmian w ciemno. Po ponownej autoryzacji tego samego celu i sprawdzeniu kotwicy można przywrócić plik z końcówką .disabled pod poprzednią nazwę z prawami 0600. Do czasu naprawy lokalne zbieranie może działać oddzielnie.

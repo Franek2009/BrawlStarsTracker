@@ -19,7 +19,11 @@ Otwórz [pulpit](http://127.0.0.1:8000/) lub [Pearl](http://127.0.0.1:8000/#pear
 
 ## Przepływ danych
 
-Kolektor Python korzysta wyłącznie z biblioteki standardowej. Pięć odczytów HTTPS tworzy wspólny pakiet. Po walidacji transakcja SQLite zapisuje zmiany i deduplikuje mecze. SQLite pozwala sprawdzić klucze i odtworzyć eksport bez ponownego pobrania. Po ponownej walidacji wyjścia publikator działający na osobnym koncie może przenieść wyłącznie docs/data.json do dedykowanej kopii Git. GitHub Pages obsługuje zwykły HTML, CSS, ES modules i wykresy SVG. [Mapa kodu](docs/CODEBASE_MAP.md) · [Źródła, metodologia, schemat](DATA.md) · [Instalacja, bezpieczeństwo i odzyskiwanie](OPERATIONS.md).
+Kolektor Python korzysta wyłącznie z biblioteki standardowej. Pięć odczytów HTTPS tworzy wspólny pakiet. Po walidacji transakcja SQLite zapisuje zmiany i deduplikuje mecze. SQLite pozwala sprawdzić klucze i odtworzyć eksport bez ponownego pobrania. Po ponownej walidacji wyjścia oddzielna usługa publikatora tego samego użytkownika może przenieść wyłącznie docs/data.json do dedykowanej kopii Git. GitHub Pages obsługuje zwykły HTML, CSS, ES modules i wykresy SVG. [Mapa kodu](docs/CODEBASE_MAP.md) · [Źródła, metodologia, schemat](DATA.md) · [Instalacja, bezpieczeństwo i odzyskiwanie](OPERATIONS.md).
+
+## Wdrożenie użytkownika
+
+[Kompletna instrukcja Fish](OPERATIONS.md) opisuje zatwierdzenie wydania, prywatny plik ~/.config/bst/api-token (0600), stan ~/.local/share/bst i timer systemd --user o 18:00 Europe/Warsaw. Usługi nie wymagają dodatkowych kont ani administratora. Procesy tego samego UID mogą odczytać sekret i zmienić wydanie. Publikacja jest domyślnie wyłączona.
 
 ## Polecenia lokalne
 
@@ -49,7 +53,7 @@ Pakiet zawiera obiekt catalog z items oraz tablice profiles i logs w kolejności
 python -m unittest -v
 node tests/stats.mjs
 node tests/browser.mjs
-systemd-analyze verify deploy/bst*
+systemd-analyze --user --man=no verify deploy/bst*
 ```
 
 Testowano Python 3.14, Node 26 i Firefox 162. Dla JS użyj Node 24+ z WebSocket. Test Git wymaga skonfigurowanej lokalnej tożsamości. Testy tworzą tymczasowe repozytoria, nie wymagają zdalnego dostępu. Firefox działa headless z nowym profilem i serwerem loopback pod /bst/. Zrzuty są w ignorowanym artifacts/. Test czyta syntetyczny generator niezależnie od aktualnej zawartości Pages. Przy ręcznym odbiorze sprawdź też powiększenie, nawigację Tab, tekstową tabelę pod wykresem, ograniczenie ruchu oraz docelową przeglądarkę telefonu.
