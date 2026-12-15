@@ -38,6 +38,7 @@ def fixture(d):
         total = sum(x["trophies"] for x in picks)
         profiles.append(dict(tag=tag, name=["Kontrabasista", "Gingger"][i], icon={"id": 28+i},
                              trophies=total, highestTrophies=total+1150, brawlers=picks,
+                             bestRoboRumbleTime=156+i*20, isQualifiedFromChampionshipChallenge=not i,
                              expPoints=45000+d*90+i*500, expLevel=120+i+d//16, soloVictories=333+d+i,
                              duoVictories=180+d*2-i, rankedRank=4+(d%26)//6+i, highestRankedRank=10,
                              club={"name": "Orbit" if i or d > 16 else "Lunar"}, future=True,
@@ -89,7 +90,7 @@ def generate():
             raw = fixture(d)
             for i, log in enumerate(raw["logs"]):
                 if prev:
-                    log["items"].append(prev["logs"][i]["items"][-2 if d == 1 else 0])
+                    log["items"].append(prev["logs"][i]["items"][0])
             ingest(db, raw, (START+timedelta(days=d)).isoformat())
             prev = raw
         return export(db, True)

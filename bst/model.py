@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 TAGS = ["#2JPR092LYJ", "#2JL0CCJVCJ"]
 PEARL = 16000072
-COUNTERS = "trophies highestTrophies expLevel expPoints 3vs3Victories soloVictories duoVictories bestRoboRumbleTime bestTimeAsBigBrawler rankedRank highestRankedRank"
+COUNTERS = "trophies highestTrophies expLevel expPoints 3vs3Victories soloVictories duoVictories bestRoboRumbleTime bestTimeAsBigBrawler powerPlayPoints highestPowerPlayPoints rankedRank highestRankedRank"
 EQUIP = "gadgets starPowers gears hyperCharges"
 DETAIL = "kills deaths damage healing"
 
@@ -30,7 +30,7 @@ def number(value):
 
 
 def fields(obj, keys):
-    return {k: number(obj[k]) for k in keys.split() if obj.get(k) is not None}
+    return {k: number(obj[k]) for k in keys.split() if type(obj.get(k)) is int}
 
 
 def identity(row):
@@ -65,15 +65,20 @@ def profile(p, tag):
     out = fields(p, COUNTERS)
     require("trophies" in out)
     out.update(tag=tag, name=string(p["name"]), roster=roster(p["brawlers"]))
-    if p.get("icon"):
+    qualification = p.get("isQualifiedFromChampionshipChallenge")
+    if type(qualification) is bool:
+        out["isQualifiedFromChampionshipChallenge"] = qualification
+    if isinstance(p.get("icon"), dict) and type(p["icon"].get("id")) is int:
         out["icon"] = number(p["icon"]["id"])
-    if "club" in p and isinstance(p["club"], dict):
+    if isinstance(p.get("club"), dict) and (not p["club"] or p["club"].get("name")):
         out["club"] = string(p["club"]["name"]) if p["club"] else None
     return out
 
 
 def match(entry, index):
-    time = datetime.strptime(entry["battleTime"], "%Y%m%dT%H%M%S.%fZ").replace(tzinfo=timezone.utc)
+    time = datetime.fromisoformat(entry["battleTime"])
+    require(time.tzinfo)
+    time = time.astimezone(timezone.utc)
     battle = entry["battle"]
     event = entry.get("event") or {}
     mode = battle.get("mode") or event.get("mode")
@@ -126,7 +131,7 @@ def match(entry, index):
         row["star"] = star == own
     row["relation"] = relation
     key = [row["time"], mode, event.get("id") or arena, sorted(signature)]
-    if battle.get("battleId") is not None:
+    if battle.get("battleId") not in (None, "", 0):
         key = ["id", battle["battleId"]]
     elif not signature:
         key.append(own)

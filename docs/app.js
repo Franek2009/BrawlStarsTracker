@@ -32,7 +32,11 @@ const div = (cls, ...kids) => el("div", cls, ...kids),
   bold = (x) => el("strong", "", x),
   panel = (...kids) => el("section", "panel", ...kids),
   grid = (...kids) => div("grid", ...kids),
-  row = (...kids) => div("row", ...kids);
+  row = (...kids) =>
+    div(
+      "row",
+      ...kids.map((x) => (typeof x === "string" ? el("span", "", x) : x)),
+    );
 const num = (x) =>
   x == null
     ? "—"
@@ -214,6 +218,12 @@ const keys = () => ({
   "3vs3Victories": "3v3 ✓",
   soloVictories: "Solo ✓",
   duoVictories: "Duo ✓",
+  powerPlayPoints: "Power Play",
+  highestPowerPlayPoints: t("Rekord Power Play", "Peak Power Play"),
+  isQualifiedFromChampionshipChallenge: t(
+    "Kwalifikacja Championship (1 = tak)",
+    "Championship qualified (1 = yes)",
+  ),
   bestRoboRumbleTime: "Robo Rumble (s)",
   bestTimeAsBigBrawler: "Big Brawler (s)",
   count: t("Postacie", "Brawlers"),
@@ -241,9 +251,15 @@ const results = () => ({
   defeat: t("Porażka", "Defeat"),
   draw: t("Remis", "Draw"),
 });
+const darkMode = matchMedia("(prefers-color-scheme: dark)");
+const effectiveTheme = () =>
+  theme === "system" ? (darkMode.matches ? "dark" : "light") : theme;
+darkMode.onchange = () =>
+  (document.documentElement.dataset.theme = effectiveTheme());
 function shell() {
   document.documentElement.lang = lang;
-  document.documentElement.dataset.theme = theme;
+  document.documentElement.dataset.theme = effectiveTheme();
+
   const labels = {
     home: t("Pulpit", "Overview"),
     vs: t("Pojedynek", "Versus"),
@@ -278,7 +294,8 @@ function shell() {
     ),
     button(lang === "pl" ? "EN" : "PL", () => {
       pref("lang", (lang = t("en", "pl")));
-      render();
+      if (H) render();
+      else location.reload();
     }),
   );
   $("header").replaceChildren(
@@ -298,6 +315,7 @@ function shell() {
 }
 function render() {
   const title = shell();
+  document.title = title + " • Brawl Stars Tracker";
   root.replaceChildren(
     div(
       "status",
@@ -330,7 +348,7 @@ const change = (i, k = "trophies", id = null, d = null, list = H) => {
       d === "all"
         ? list[0]
         : d
-          ? list.find((x) => day(x.time) === shift(day(last.time), -d))
+          ? list.findLast((x) => day(x.time) === shift(day(last.time), -d))
           : list.at(-2);
   return first && first !== last
     ? diff(field(last.players[i], k, id), field(first.players[i], k, id))
@@ -387,6 +405,7 @@ function chart(list, k = "trophies", id = null) {
     );
   const labels = k === "gap" ? [names().join(" − ")] : names();
   const readout = div("readout");
+  readout.setAttribute("aria-live", "polite");
   const marker = svg("line", {
     y1: 10,
     y2: 185,
@@ -430,7 +449,7 @@ function chart(list, k = "trophies", id = null) {
   const range = el("input");
   range.type = "range";
   range.min = 0;
-  range.max = range.value = list.length - 1;
+  range.max = list.length - 1;
   range.value = list.length - 1;
   range.setAttribute("aria-label", t("Pomiar", "Sample"));
   range.oninput = () => show(+range.value);
@@ -672,7 +691,9 @@ function performance(list, i, id) {
     diffs.length
       ? div(
           "",
-          [diffs[0], diffs.at(-1)].map(([d, n]) => row(d, delta(n))),
+          [diffs[0], diffs.at(-1)].map(([d, n], j) =>
+            row(j ? t("Min.", "Min.") : t("Maks.", "Max."), d, delta(n)),
+          ),
         )
       : null,
   );
@@ -732,8 +753,33 @@ function timeline() {
       result.replaceChildren(empty());
       return;
     }
+    const days =
+      (Date.parse(day(list.at(-1).time)) - Date.parse(day(list[0].time))) /
+        86400000 +
+      1;
+    const before = H.filter(
+      (s) =>
+        day(s.time) >= shift(day(list[0].time), -days) &&
+        day(s.time) < day(list[0].time),
+    );
+    const periods = [list, before].filter((a) => a.length);
     result.replaceChildren(
       panel(h(options[k]), chart(list, k, id)),
+      panel(
+        h(
+          t(
+            "Okres i poprzednie okno • Δ pucharów",
+            "Period and previous window • trophy change",
+          ),
+        ),
+        table(
+          [t("Zapisy", "Records"), ...names()],
+          periods.map((a) => [
+            day(a[0].time) + " – " + day(a.at(-1).time),
+            ...P.map((_, i) => delta(change(i, "trophies", id, "all", a))),
+          ]),
+        ),
+      ),
       grid(
         P.map((p, i) =>
           panel(
@@ -768,7 +814,10 @@ function roster() {
     mode = "grid",
     sort = "trophies",
     i = 0,
-    min = 0;
+    min = 0,
+    power = 0,
+    games = 0,
+    wr = 0;
   const area = div("");
   const items = Object.values(C).map((x) => {
     const picks = P.map((p) => p.roster[x.id]);
@@ -786,7 +835,10 @@ function roster() {
           owned: x.picks[i],
           missing: !x.picks[i],
         }[access] &&
-        (!min || x.picks[i]?.trophies >= min),
+        (!min || x.picks[i]?.trophies >= min) &&
+        (!power || x.picks[i]?.power >= power) &&
+        (!games || x.samples[i].games >= games) &&
+        (!wr || x.samples[i].wr >= wr),
     );
     const value = (x) =>
       ({
@@ -884,6 +936,18 @@ function roster() {
       ),
       input("Min. 🏆", "number", 0, (v) => {
         min = +v;
+        draw();
+      }),
+      input("Min. ⚡", "number", 0, (v) => {
+        power = +v;
+        draw();
+      }),
+      input(t("Min. bitew", "Min. games"), "number", 0, (v) => {
+        games = +v;
+        draw();
+      }),
+      input("Min. WR %", "number", 0, (v) => {
+        wr = +v;
         draw();
       }),
       control(
@@ -1133,6 +1197,17 @@ function battles(duo = false, id = null) {
       groupCard(t("Nasz skład", "Our team"), (g) => combo(g.team)),
       groupCard(t("Przeciwnicy", "Opposing lineup"), (g) => combo(g.enemies)),
     ];
+    const opposition = list.flatMap((g) =>
+      Array.from(new Set(g.enemies || []), (id) => ({ ...g, opponent: id })),
+    );
+    if (opposition.length)
+      blocks.push(
+        groupCard(
+          t("Przeciw postaci", "Against brawler"),
+          (g) => bname(g.opponent),
+          opposition,
+        ),
+      );
     if (paired.length)
       blocks.push(
         groupCard(P[1 - i].name, (g) => bname(g.other), paired),
@@ -1242,6 +1317,9 @@ async function start() {
   G = data.games;
   C = { ...data.catalog, ...P[0].roster, ...P[1].roster };
   render();
+  matchMedia("(max-width:600px)").onchange = () => {
+    if (document.querySelector(".plot")) render();
+  };
   window.onhashchange = () => {
     render();
     window.scrollTo(0, 0);

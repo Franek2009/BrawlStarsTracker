@@ -9,15 +9,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["demo", "sync", "import", "validate", "export", "dry-run"])
     parser.add_argument("file", nargs="?", type=Path)
-    parser.add_argument("--root", type=Path, default=Path(".bst"))
+    parser.add_argument("--root", type=Path, default=None)
     args = parser.parse_args()
+    args.root = args.root or Path(".bst-import" if args.action == "import" else ".bst")
     os.umask(0o077)
     if args.action == "dry-run":
         print("Offline: catalog + two profiles + two logs → SQLite → data.json. No publication.")
         return
     if args.action == "demo":
         from .demo import generate
-        history.atomic(Path("docs/data.json"), generate())
+        target = Path("docs/data.json")
+        if target.exists():
+            history.require(json.loads(target.read_bytes()).get("demo") is True)
+        history.atomic(target, generate())
         Path("docs/data.json").chmod(0o644)
     elif args.action in ("import", "validate"):
         history.require(args.file.stat().st_size <= history.LIMIT)
@@ -25,7 +29,7 @@ def main():
         if args.action == "validate":
             history.validate(data, data["demo"])
         else:
-            history.run(args.root, lambda: data)
+            history.run(args.root, lambda: data, offline=True)
     else:
         history.run(args.root, client.collect if args.action == "sync" else None)
     print("BST OK")

@@ -69,10 +69,15 @@ def ingest(db, raw, when):
 
 
 def validate(data, demo=False):
-    require(data["version"] == 1 and data["demo"] is demo and data["history"])
+    require(type(demo) is bool and data["version"] == 1 and data["demo"] is demo and data["history"])
     require(roster(list(data["catalog"].values()), True) == data["catalog"])
+    require(isinstance(data["history"], list))
+    last = None
     for item in data["history"]:
-        require(datetime.fromisoformat(item["time"]).tzinfo and len(item["players"]) == 2)
+        timestamp = datetime.fromisoformat(item["time"])
+        require(timestamp.tzinfo and (not last or last < timestamp))
+        last = timestamp
+        require(isinstance(item["players"], list) and len(item["players"]) == 2)
         for tag, player in zip(TAGS, item["players"]):
             rebuilt = profile(player | {"brawlers": list(player["roster"].values()),
                                         "icon": {"id": player["icon"]} if "icon" in player else {},
@@ -82,8 +87,9 @@ def validate(data, demo=False):
             require(rebuilt == player)
         require(set(item) == {"time", "players"})
     require(set(data) == {"version", "demo", "catalog", "history", "games"})
-    require(len(data["games"]) == 2)
+    require(isinstance(data["games"], list) and len(data["games"]) == 2)
     for games in data["games"]:
+        require(isinstance(games, list))
         for g in games:
             require(datetime.fromisoformat(g["time"]).tzinfo)
             require(g["relation"] in ("together", "apart", "against", "unknown"))
@@ -113,14 +119,18 @@ def export(db, demo=False):
     return content
 
 
-def run(root, source=None):
+def run(root, source=None, *, offline=False):
     with locked(root), closing(connect(root / "history.sqlite")) as db:
         with db:
+            mode = db.execute("SELECT value FROM meta WHERE key='origin'").fetchone()
             if source:
+                expected = "offline" if offline else "live"
+                require(not mode or mode[0] == expected)
+                db.execute("INSERT OR REPLACE INTO meta VALUES('origin',?)", (expected,))
                 raw = source()
                 when = datetime.now(timezone.utc).isoformat()
                 ingest(db, raw, when)
-            content = export(db)
+            content = export(db, offline if source else bool(mode and mode[0] == "offline"))
         if source:
             atomic(root / "latest-private.json", encode(raw).encode())
             atomic(root / "checked", when.encode())

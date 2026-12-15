@@ -1,10 +1,7 @@
 import json
-import os
-import ssl
-import subprocess
 import tempfile
 import unittest
-from contextlib import chdir, closing
+from contextlib import chdir
 from pathlib import Path
 from unittest.mock import patch, Mock
 
@@ -31,6 +28,16 @@ class Offline(unittest.TestCase):
         data = json.loads(generate())
         self.assertEqual(len(data["history"]), 46)
         self.assertEqual(sum(bool(g.get("gap")) for g in data["games"][0]), 2)
+
+    def test_origin(self):
+        history.run(self.root, lambda: self.raw, offline=True)
+        history.run(self.root)
+        data = json.loads(self.file.read_bytes())
+        self.assertTrue(data["demo"])
+        with self.assertRaises(ValueError):
+            history.validate(data)
+        with self.assertRaises(ValueError):
+            self.sync()
 
     def test_projection(self):
         p = self.raw["profiles"][0]

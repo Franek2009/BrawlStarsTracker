@@ -24,6 +24,10 @@ export function enrich(p) {
     result[k] = list.every((x) => x[k])
       ? sum(list.map((x) => x[k].length))
       : null;
+  if (typeof p.isQualifiedFromChampionshipChallenge === "boolean")
+    result.isQualifiedFromChampionshipChallenge = Number(
+      p.isQualifiedFromChampionshipChallenge,
+    );
   return result;
 }
 export function stats(games) {
