@@ -1,0 +1,26 @@
+[Unit]
+Description=BST opt-in publication
+ConditionPathExists=%h/.config/bst/private-url
+ConditionPathExists=%h/.config/bst/access-verified
+OnFailure=bst-alert@%n.service
+
+[Service]
+Type=oneshot
+LoadCredential=visibility:%h/.config/bst/visibility-token
+WorkingDirectory=%h/.local/share/bst-publish/repo
+ExecStart=/usr/bin/python -ISB -c "import sys,runpy;sys.path.append(sys.argv.pop(1));runpy.run_module('bst.publish',run_name='__main__')" %h/.local/lib/bst/current
+Environment=GIT_TERMINAL_PROMPT=0
+Environment="GIT_SSH_COMMAND=/usr/bin/ssh -o BatchMode=yes -o StrictHostKeyChecking=yes"
+UnsetEnvironment=GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+UMask=0077
+TimeoutStartSec=8min
+LimitCORE=0
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=%h/.local/share/bst-publish/repo
+InaccessiblePaths=-%h/.config/bst/api-token -%h/.local/share/bst/latest-private.json -%h/.local/share/bst/history.sqlite

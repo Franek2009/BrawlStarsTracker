@@ -1,0 +1,11 @@
+[Unit]
+Description=BST sampling (Warsaw)
+
+[Timer]
+OnCalendar=*-*-* 00,08,10,12,14,16,18,20,22:00:00 Europe/Warsaw
+Persistent=true
+AccuracySec=1min
+Unit=bst-sync.service
+
+[Install]
+WantedBy=timers.target

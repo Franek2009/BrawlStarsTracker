@@ -1,0 +1,10 @@
+[Unit]
+Description=BST local failure notification
+
+[Service]
+Type=oneshot
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+ExecStart=/usr/bin/echo "BST failed (%i). Check journalctl --user -u %i"
+ExecStart=-/usr/bin/notify-send --urgency=critical BST "Failure: %i"

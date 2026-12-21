@@ -1,0 +1,24 @@
+[Unit]
+Description=BST collector
+OnSuccess=bst-publish.service
+OnFailure=bst-alert@%n.service
+
+[Service]
+Type=oneshot
+UMask=0077
+LoadCredential=bst:%h/.config/bst/api-token
+WorkingDirectory=%h/.local/lib/bst/current
+ExecStart=/usr/bin/python -ISB -c "import os,sys,runpy;sys.path.append(os.getcwd());runpy.run_module('bst',run_name='__main__')" sync --root %h/.local/share/bst
+TimeoutStartSec=12min
+MemoryMax=768M
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=%h/.local/share/bst
+InaccessiblePaths=-%h/.config/bst/visibility-token -%h/.ssh -%h/.local/share/bst-publish
+UnsetEnvironment=SSH_AUTH_SOCK GIT_ASKPASS SSH_ASKPASS
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
