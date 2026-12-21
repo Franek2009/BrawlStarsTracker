@@ -108,16 +108,16 @@ class Release(unittest.TestCase):
             (self.root/"visibility").write_text("synthetic-offline-only")
             res = https.return_value.getresponse.return_value
             res.status=200
-            obj={"full_name":"example/demo-Private","private":False,"visibility":"public"}
+            obj={"id":123,"full_name":"example/demo-Private","private":False,"visibility":"public"}
             res.read.return_value=json.dumps(obj).encode()
             with self.assertRaises(ValueError):
-                publish.verify_private(url)
+                publish.verify_private(url, 123)
             obj.update(private=True,visibility="private")
             res.read.return_value=json.dumps(obj).encode()
-            publish.verify_private(url)
+            publish.verify_private(url, 123)
             for res.status in (302,403,404,429,500):
                 with self.assertRaises(ValueError):
-                    publish.verify_private(url)
+                    publish.verify_private(url, 123)
 
     def test_big_assets(self):
         import gzip
@@ -149,7 +149,7 @@ class Release(unittest.TestCase):
             release.pages_files(root,b"{}")
         cfg.write_text(json.dumps({"release":revision,"mode":"pages"}))
         players=["#PYQ","#LGR","#RLY"]
-        approval={"scope":"public-pages-v1","url":"git@github.com:example/demo-Private.git",
+        approval={"scope":"public-pages-v1","url":"git@github.com:example/my-team.git",
                   "repository_id":234,"players":players}
         (root/"players.json").write_text(json.dumps({"players":players}))
         commit(root)
@@ -193,6 +193,20 @@ class Release(unittest.TestCase):
         self.assertEqual(attempts[0],attempts[1])
         self.assertEqual(git(root,"diff","--name-only",anchor,"HEAD"),"docs/data.json")
 
+    def test_approved_names(self):
+        for name in ("demo-Private", "my-team", "TeamVsTeam", "my.team_v2"):
+            url = f"git@github.com:example/{name}.git"
+            self.assertEqual(release.approved_repository(url, 42), "example/" + name)
+        for url in ("git@github.com:example/../team.git", "git@github.com:example/...git",
+                    "git@github.com:example/team.git?ref=main", "git@github.com:example/team.git\n",
+                    "git@github.com.invalid:example/team.git", "https://github.com/example/team.git",
+                    "git@github.com:example/team.git.git", "git@github.com:example/%.git"):
+            with self.assertRaises(ValueError):
+                release.approved_repository(url, 42)
+        for value in (None, True, 0, -1, "42", 42.0):
+            with self.assertRaises(ValueError):
+                release.approved_repository("git@github.com:example/team.git", value)
+
     def test_destination_id(self):
         from bst import publish
         with patch.object(publish,"os") as system, patch.object(publish.http.client,"HTTPSConnection") as https:
@@ -200,7 +214,14 @@ class Release(unittest.TestCase):
             (self.root/"visibility").write_text("synthetic-offline-only")
             response=https.return_value.getresponse.return_value
             response.status=200
-            response.read.return_value=b'{"id":321,"private":true,"visibility":"private","full_name":"example/demo-Private"}'
-            with self.assertRaises(ValueError):
-                publish.verify_private("git@github.com:example/demo-Private.git",123)
-            publish.verify_private("git@github.com:example/demo-Private.git",321)
+            url = "git@github.com:example/my-team.git"
+            metadata = dict(id=321, private=True, visibility="private", full_name="example/my-team")
+            for changes in (dict(id=123), dict(id=None), dict(full_name="another/my-team"),
+                            dict(full_name="example/renamed"), dict(visibility="public"), dict(private=False)):
+                response.read.return_value = json.dumps(metadata | changes).encode()
+                with self.assertRaises(ValueError):
+                    publish.verify_private(url, 321)
+            response.read.return_value = json.dumps(metadata).encode()
+            publish.verify_private(url, 321)
+            self.assertEqual(https.return_value.request.call_args.args,
+                             ("GET", "/repos/example/my-team"))

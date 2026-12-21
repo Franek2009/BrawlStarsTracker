@@ -11,6 +11,7 @@ from pathlib import Path
 from .demo import generate
 from .history import validate
 from .model import require, tags, encode
+from .paths import approved_repository
 
 ASSETS = "index.html app.js stats.js style.css art.json .nojekyll".split()
 FILES = set(""".gitignore LICENSE README.md DATA.md OPERATIONS.md MIGRATION.md bst/access.py players.example.json
@@ -122,8 +123,7 @@ def pinned_assets(root, cfg):
 def pages_payload(root, payload, approval):
     """Consent names one immutable repository and an exact set of profiles."""
     require(approval["scope"] == "public-pages-v1")
-    require(re.fullmatch(r"git@github\.com:[A-Za-z0-9-]+/[A-Za-z0-9_-]+-Private\.git", approval["url"]))
-    require(type(approval["repository_id"]) is int and approval["repository_id"] > 0)
+    approved_repository(approval["url"], approval["repository_id"])
     allowed = set(tags(approval["players"], live=True))
     require(json.loads(contents(root, ["players.json"])["players.json"]) == {"players":approval["players"]})
     data = json.loads(payload)

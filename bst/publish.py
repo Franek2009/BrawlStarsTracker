@@ -4,7 +4,6 @@ import json
 import http.client
 import ssl
 import os
-import re
 import subprocess
 from pathlib import Path
 from . import paths
@@ -20,11 +19,9 @@ def git(*args):
                           timeout=120).stdout.decode().strip()
 
 
-def verify_private(url, repository_id=None):
+def verify_private(url, repository_id):
     """Future owner-authorized publishing only. Fail closed on any ambiguity."""
-    match = re.fullmatch(r"git@github\.com:([A-Za-z0-9-]+/[A-Za-z0-9_-]+-Private)\.git", url)
-    require(match)
-    name = match[1]
+    name = paths.approved_repository(url, repository_id)
     credential = Path(os.environ["CREDENTIALS_DIRECTORY"]) / "visibility"
     token = credential.read_text().strip()
     require(len(token) >= 20 and token.isascii() and token.isprintable())
@@ -35,14 +32,14 @@ def verify_private(url, repository_id=None):
         response = conn.getresponse()
         require(response.status == 200)
         metadata = json.loads(response.read(262144))
-        require(repository_id is None or metadata.get("id") == repository_id)
+        require(type(metadata.get("id")) is int and metadata["id"] == repository_id)
         require(metadata.get("private") is True and metadata.get("visibility") == "private"
                 and metadata.get("full_name") == name)
     finally:
         conn.close()
 
 
-def send(commit, url, repository_id=None):
+def send(commit, url, repository_id):
     # No implicit push URLs or refspecs. The owner pins an SSH URL outside the repo.
     require(git("ls-remote", "--get-url", url) == url)
     verify_private(url,repository_id)
@@ -95,7 +92,7 @@ def publish(source, transport, *, file=FILE, approval=None):
 
 def main():
     url = paths.config("private-url").read_text().strip()
-    require(re.fullmatch(r"git@github\.com:[A-Za-z0-9-]+/[A-Za-z0-9_-]+-Private\.git", url))
+    paths.github_repository(url)
     require(Path.cwd() == Path.home() / ".local/share/bst-publish/repo")
     from .release import private_config
     mode = private_config(Path.cwd())["mode"]
@@ -103,19 +100,22 @@ def main():
     source = paths.private(paths.state(), 0o700) / "data.json"
     paths.config("visibility-token")
     paths.private(source, 0o600)
+    gate = "pages-approved" if mode == "pages" else "access-verified"
+    approval = json.loads(paths.config(gate).read_bytes())
+    require(approval["url"] == url)
+    repository_id = approval["repository_id"]
+    paths.approved_repository(url, repository_id)
     if mode == "pages":
         from .release import audit_pages
-        approval = json.loads(paths.config("pages-approved").read_bytes())
-        require(approval["url"] == url)
 
         def transport(commit):
             audit_pages(Path.cwd(),approval)
-            send(commit,url,approval["repository_id"])
+            send(commit, url, repository_id)
 
         publish(source,transport,file="docs/data.json",approval=approval)
     else:
-        require(paths.config("access-verified").read_text().strip() == url)
-        publish(source, lambda commit: send(commit, url))
+        require(set(approval) == {"url", "repository_id"})
+        publish(source, lambda commit: send(commit, url, repository_id))
 
 
 if __name__ == "__main__":

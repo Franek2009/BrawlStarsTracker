@@ -1,4 +1,5 @@
 """No service startup, deployment, external API or real home configuration."""
+import json
 import os
 import shlex
 import shutil
@@ -70,7 +71,7 @@ class UserDeployment(unittest.TestCase):
             url.write_text("invalid")
             with chdir(self.repo), self.assertRaises(ValueError):
                 publish.main()
-            url.write_text("git@github.com:example/offline-Private.git")
+            url.write_text("git@github.com:example/offline-team.git")
             with self.assertRaises(ValueError):
                 publish.main()
             run.assert_not_called()
@@ -78,8 +79,18 @@ class UserDeployment(unittest.TestCase):
             gate.write_bytes(url.read_bytes())
             (self.config / "visibility-token").write_text("synthetic-offline-only")
             with chdir(self.repo), patch("bst.release.private_config",return_value={"mode":"private"}):
+                with self.assertRaises(ValueError):
+                    publish.main()  # Legacy URL-only approval cannot pin the repository ID.
+                gate.write_text(json.dumps({"url":"git@github.com:example/other.git","repository_id":234}))
+                with self.assertRaises(ValueError):
+                    publish.main()
+                run.assert_not_called()
+                gate.write_text(json.dumps({"url":url.read_text(),"repository_id":234}))
                 publish.main()
             self.assertEqual(run.call_args.args[0], self.state / "data.json")
+            with patch.object(publish, "send") as send:
+                run.call_args.args[1]("test-commit")
+                send.assert_called_once_with("test-commit", url.read_text(), 234)
 
     def test_unit_contract(self):
         collector = (DEPLOY / "bst-sync.service").read_text()
