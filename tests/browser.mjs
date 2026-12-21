@@ -54,6 +54,10 @@ const server = createServer((req, res) => {
     res.end(JSON.stringify(copy))
     return
   }
+  if (file === "data.json" && variant === "live-layout") {
+    res.end(JSON.stringify({ ...data, demo: false }));
+    return;
+  }
   if (file === "data.json" && variant === "xss") {
     const copy = structuredClone(data);
     copy.history.at(-1).players[0].name =
@@ -207,6 +211,15 @@ try {
         page + width,
       );
       if (["home","pearl","vs","planner","ranked"].includes(page)) await shot(page + width)
+      if (page === "home") {
+        await js("document.querySelector('.setup-guide summary').click()");
+        assert.ok(await js("document.querySelector('.setup-guide[open]').innerText.includes('klucza API')"));
+        assert.equal(await js("document.querySelector('.setup-guide a').href"), "https://developer.brawlstars.com/");
+        assert.ok(await js("!document.querySelector('.setup-guide input, .setup-guide form')"));
+        assert.ok(await js("document.documentElement.scrollWidth<=innerWidth"));
+        if (width === 375) await shot("guide375");
+        await js("document.querySelector('.setup-guide summary').click()");
+      }
       if(page==="vs"){
         assert.equal(await js("document.querySelectorAll('.metric').length"),6)
         assert.ok(await js("s=document.querySelector('.filters select');s.value='race';s.dispatchEvent(new Event('change'));document.querySelectorAll('tbody tr').length>0"))
@@ -314,6 +327,10 @@ try {
   variant="packed"
   await go()
   assert.ok(await js("!!document.querySelector('.duel')"))
+  assert.ok(await js("document.querySelector('.setup-guide').textContent.includes('Never enter an API key here')"))
+  variant = "live-layout";
+  await go();
+  assert.ok(await js("!!document.querySelector('.duel') && !document.querySelector('.setup-guide, .demo')"));
   variant = "xss";
   await go();
   assert.ok(

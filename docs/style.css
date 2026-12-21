@@ -184,6 +184,30 @@ main {
   padding: 5px 10px;
   border-radius: 6px;
 }
+.setup-guide {
+  margin-top: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.setup-guide summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 0;
+  color: var(--accent);
+  font-weight: 700;
+}
+.setup-guide[open] {
+  padding: 8px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.setup-guide ol {
+  max-width: 80ch;
+  padding-left: 1.5em;
+}
+.setup-guide li + li {
+  margin-top: 6px;
+}
 h1,
 h2 {
   letter-spacing: -0.04em;

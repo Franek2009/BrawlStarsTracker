@@ -2,6 +2,14 @@
 
 Nieoficjalna dwujęzyczna aplikacja do śledzenia postępów graczy Brawl Stars. Publiczna strona prezentuje tylko dane syntetyczne.
 
+| Co chcesz zrobić? | Od czego zacząć |
+|---|---|
+| Obejrzeć demo | [Uruchom stronę offline](#start-offline). Nie potrzebujesz konta dewelopera ani klucza. |
+| Śledzić swoje konto lub grupę znajomych | [Skonfiguruj własny klucz i tagi](#własny-klucz-i-lista-graczy). Dane zbiera kolektor na Twoim komputerze. |
+| Obejrzeć wyniki bez publikacji | Po pierwszym pobraniu wykonaj [lokalny podgląd](OPERATIONS.md#lokalny-podgląd-wyników). |
+
+**Nigdy nie wklejaj klucza do strony, adresu URL, zgłoszenia błędu ani pliku w repozytorium.** Publiczne demo nie przyjmuje kluczy i nie pobiera statystyk odwiedzających. Wspólny klucz umożliwiłby innym korzystanie z uprawnień właściciela, nadużycia i wyczerpanie limitów zapytań.
+
 ## Demo i własna instancja
 
 Publiczne demo GitHub Pages korzysta wyłącznie z generatora Pixel, Vega i Orbit. Adres po uruchomieniu czystego wydania to `https://<właściciel>.github.io/<repozytorium>/`. Ta instrukcja nie potwierdza stanu wdrożenia. Źródła i demonstracja należą do publicznego projektu. Prywatne dane i lista graczy pozostają w oddzielnej instancji. Przed przeniesieniem istniejącej instalacji przeczytaj [procedurę migracji i weryfikacji publikacji](MIGRATION.md).
@@ -35,9 +43,12 @@ Kolektor Python korzysta wyłącznie z biblioteki standardowej. Każda synchroni
 
 ### Własny klucz i lista graczy
 
-Zaloguj się do [portalu deweloperskiego Supercell](https://developer.brawlstars.com/), przejdź do zarządzania kluczami i utwórz klucz dla swojego kolektora. W formularzu dozwolonych IP podaj publiczny adres wyjściowy połączenia, z którego działa kolektor. Sprawdź aktualne wymagania adresacji w zalogowanym formularzu. Publiczna dokumentacja dostępna podczas przeglądu nie pozwalała potwierdzić dokładnych limitów pól ani formatów adresów. Przy dynamicznym IP aktualizacja uprawnień lub nowy klucz może być konieczny po zmianie adresu. Wspólny klucz ujawniałby uprawnienia wszystkim odbiorcom, ułatwiał nadużycia i powodował współdzielenie limitów.
-
-W [players.example.json](players.example.json) znajdują się celowo nieprodukcyjne identyfikatory. Utwórz prywatny plik players.json opisany w [OPERATIONS.md](OPERATIONS.md), wpisując własne tagi. Dodawanie i usuwanie graczy polega na zmianie tablicy players. Pierwsze uruchomienie wykonaj ręcznie, bez publikatora. Przed włączeniem hostingu wybierz wariant w MIGRATION.md i sprawdź zgody na udostępnianie danych.
+1. **Przygotuj komputer.** W lokalnej kopii Git przejrzyj wybraną wersję i wykonaj kroki 1–2 z [instrukcji instalacji dla Arch Linux i Fish](OPERATIONS.md). Zainstalujesz zatwierdzoną kopię kolektora i jednostki systemd użytkownika. Do lokalnego używania BST nie potrzebujesz własnego repozytorium na GitHubie.
+2. **Uzyskaj klucz.** Zarejestruj się lub zaloguj w [portalu deweloperskim Brawl Stars](https://developer.brawlstars.com/). W ustawieniach konta przejdź do zarządzania kluczami, wybierz utworzenie klucza i nadaj mu rozpoznawalną nazwę, np. `BST dom`. W formularzu dozwolonych IP wpisz publiczny adres wyjściowy sieci kolektora. Adres lokalny komputera i adres strony Pages się do tego nie nadają. Sprawdź wymagany format i limity w zalogowanym formularzu. Przy zmiennym IP po zmianie adresu może być potrzebna aktualizacja uprawnień lub nowy klucz.
+3. **Zapisz sam klucz**, bez prefiksu `Bearer`, w ukrytym monicie funkcji `bst_write_token` z [kroku 3](OPERATIONS.md#3-klucz-właściciela). Użyj prywatnej sesji Fish. Po wklejeniu wyczyść schowek i ewentualną historię schowka. Kolektor sam dodaje nagłówek autoryzacji. Gdy podejrzewasz ujawnienie klucza, unieważnij go w portalu i utwórz nowy.
+4. **Dodaj graczy.** Wykonaj [kopiowanie szablonu](OPERATIONS.md#lista-graczy). W `~/.config/bst/players.json` zastąp wszystkie przykłady własnymi tagami z profili w grze, razem ze znakiem `#`. Wystarczy jeden gracz. W tablicy `players` możesz dopisywać kolejne tagi i usuwać je. Kolektor wczyta zmiany przy następnym pomiarze. Zostaw [szablon projektu](players.example.json) bez zmian.
+5. **Pobierz i obejrzyj dane.** Wykonaj krok 4 w [instrukcji operatora](OPERATIONS.md). Po sprawdzeniu wyniku otwórz lokalny podgląd. Sprawdź wybrane konto, czas ostatniej synchronizacji i ewentualne braki. Pierwszy pomiar rozpoczyna historię. Część wykresów i zmian pojawi się po kolejnych pomiarach.
+6. **Włącz automatyczne pobieranie** według kroku 5. Prywatne korzystanie kończy się tutaj. Nie ustawiaj publikatora, jeśli chcesz oglądać wyniki tylko na własnym komputerze. Hosting wymaga oddzielnej [decyzji i konfiguracji](MIGRATION.md).
 
 ## Polecenia lokalne
 

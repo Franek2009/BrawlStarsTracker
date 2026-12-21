@@ -119,6 +119,65 @@ class Release(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     publish.verify_private(url, 123)
 
+    def test_local_preview(self):
+        from http.client import HTTPConnection
+        from threading import Thread
+
+        release.write_new(self.public, release.check_snapshot(PROJECT))
+        git(self.public, "init", "-b", "main")
+        revision = commit(self.public)
+        (self.public/"docs/app.js").write_text("unreviewed")
+        state = self.root / "state"
+        state.mkdir(mode=0o700)
+        export = state / "data.json"
+        sample = json.loads((self.public/"docs/data.json").read_bytes())
+        sample["demo"] = False  # Synthetic fixture in the collector's export format.
+        export.write_text(json.dumps(sample))
+        export.chmod(0o600)
+        (state/"history.sqlite").write_text("fixture")
+        with self.assertRaises(ValueError):
+            release.preview_server(self.public, "HEAD", state, 0)
+        with release.preview_server(self.public, revision, state, 0) as server:
+            self.assertEqual(server.server_address[0], "127.0.0.1")
+            thread = Thread(target=server.serve_forever)
+            thread.start()
+
+            def get(path, status, headers=None):
+                conn = HTTPConnection(*server.server_address, timeout=3)
+                try:
+                    conn.request("GET", path, headers=headers or {})
+                    response = conn.getresponse()
+                    self.assertEqual(response.status, status)
+                    if status == 200:
+                        self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                    return response.read()
+                finally:
+                    conn.close()
+
+            try:
+                self.assertEqual(get("/", 200), get("/index.html", 200))
+                for name in ("app.js", "style.css", "stats.js", "art.json"):
+                    self.assertEqual(get("/"+name, 200), (PROJECT/"docs"/name).read_bytes())
+                for path in ("/history.sqlite", "/players.json", "/latest-private.json",
+                             "/../data.json", "/.git/config", "/api-token", "/data.json?x"):
+                    get(path, 404)
+                get("/data.json", 404, {"Host":"example.invalid"})
+                self.assertEqual(get("/data.json", 200), export.read_bytes())
+                sample["failures"] += 1
+                export.write_text(json.dumps(sample))
+                self.assertEqual(json.loads(get("/data.json", 200)), sample)
+                export.write_text('{"unexpected":"fixture"}')
+                get("/data.json", 503)
+                export.write_text(json.dumps(sample))
+                export.chmod(0o644)
+                get("/data.json", 503)
+                export.unlink()
+                export.symlink_to(state/"history.sqlite")
+                get("/data.json", 503)
+            finally:
+                server.shutdown()
+                thread.join()
+
     def test_big_assets(self):
         import gzip
         content = b"example synthetic data"*100

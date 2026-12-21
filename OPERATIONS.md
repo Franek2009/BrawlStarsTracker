@@ -119,19 +119,35 @@ Oczekuj Result=success i ExecMainStatus=0. Zakończony oneshot może być inacti
 
 ```fish
 function bst_local_check --argument-names action
-    contains -- "$action" validate export; or return 1
+    contains -- "$action" validate export preview; or return 1
     set -l state "$HOME/.local/share/bst"
     set -l args validate "$state/data.json"
+    set -l module bst
+    set -l release (realpath -e "$HOME/.local/lib/bst/current"); or return 1
     if test "$action" = export
         set args export --root "$state"
+    else if test "$action" = preview
+        set module bst.release
+        set -l rev (string split -m 1 . (basename "$release"))[1]
+        set args preview --approved "$rev"
     end
-    /usr/bin/python -ISB -c "import sys,runpy;sys.path.append(sys.argv.pop(1));runpy.run_module('bst',run_name='__main__')" "$HOME/.local/lib/bst/current" $args
+    /usr/bin/python -ISB -c "import sys,runpy;sys.path.append(sys.argv.pop(1));runpy.run_module(sys.argv.pop(1),run_name='__main__')" "$release" "$module" $args
 end
 cat ~/.local/share/bst/checked
 bst_local_check validate
 ```
 
-Prywatnie porównaj latest-private.json z data.json. Sprawdź zgodność obu tagów, kompletność katalogu, nazwę PEARL dla 16000072, strukturę dat, typy wyposażenia, jednostki czasu, znaczenie Ranked, tagi drużyn, wyniki, Star Player, Showdown i brak obcych identyfikatorów w eksporcie. Nie udostępniaj surowego pakietu. Pierwszy zapis może zawierać wcześniejsze realne mecze z okna API. Po kolejnym pobraniu sprawdź deduplikację i stabilność eksportu. Jeśli API różni się od adaptera, popraw kod na syntetycznej próbce, ponów testy i wdrożenie. Do podglądu użyj prywatnej kopii docs z samym zatwierdzonym data.json. Nigdy nie wystawiaj całego katalogu stanu przez HTTP.
+Prywatnie porównaj latest-private.json z data.json. Sprawdź zgodność wszystkich tagów, kompletność katalogu, nazwę PEARL dla 16000072, strukturę dat, typy wyposażenia, jednostki czasu, znaczenie Ranked, tagi drużyn, wyniki, Star Player, Showdown i brak obcych identyfikatorów w eksporcie. Nie udostępniaj surowego pakietu. Pierwszy zapis może zawierać wcześniejsze realne mecze z okna API. Po kolejnym pobraniu sprawdź deduplikację i stabilność eksportu. Jeśli API różni się od adaptera, popraw kod na syntetycznej próbce, ponów testy i wdrożenie.
+
+### Lokalny podgląd wyników
+
+Po udanym `bst_local_check validate` możesz obejrzeć swoje statystyki bez hostingu. Z głównego katalogu projektu uruchom zatwierdzoną kopię programu w tej samej sesji Fish co powyżej. Po ponownym otwarciu terminala wystarczy ponownie zdefiniować funkcję z kroku 4. Podgląd wczytuje interfejs z zatwierdzonego lokalnego commita ustalonego na podstawie ścieżki zainstalowanego wydania. Nie modyfikuje demo ani plików repozytorium.
+
+```fish
+bst_local_check preview
+```
+
+Otwórz [lokalny pulpit](http://127.0.0.1:8765/). Zakończ podgląd przez Ctrl+C. Odświeżenie pokazuje ostatni eksport, a nowe dane pobiera tylko usługa synchronizacji. **Inne procesy i użytkownicy na tym samym komputerze mogą połączyć się z portem podglądu.** Korzystaj z niego na zaufanym komputerze, bez tunelowania i przekierowania portów. Nigdy nie wystawiaj przez HTTP całego katalogu stanu lub konfiguracji. Przycisk JSON pobiera kopię historii do katalogu pobierania przeglądarki.
 
 ## 5. Codzienna synchronizacja i powiadomienia
 

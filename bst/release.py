@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from .demo import generate
-from .history import validate
+from .history import LIMIT, validate
 from .model import require, tags, encode
 from .paths import approved_repository
 
@@ -183,16 +183,70 @@ def build(root, out, verified=False):
     write_new(out, files)
 
 
+def preview_server(root, revision, state, port=8765):
+    """Expose the current export and approved UI only, without directory serving."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from .paths import private
+
+    require(re.fullmatch(r"[a-f0-9]{40}", revision or ""))
+    types = {"/index.html": "text/html", "/app.js": "text/javascript",
+             "/stats.js": "text/javascript", "/style.css": "text/css",
+             "/art.json": "application/json"}
+    assets = {path: git(root, "show", revision + ":docs" + path) for path in types}
+    types["/data.json"] = "application/json"
+
+    def export_bytes():
+        file = private(private(state, 0o700) / "data.json", 0o600)
+        require(file.stat().st_size <= LIMIT)
+        content = file.read_bytes()
+        validate(json.loads(content))
+        return content
+
+    export_bytes()
+
+    class Preview(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass  # Even a rejected URL could contain private data.
+
+        def do_GET(self):
+            path = "/index.html" if self.path == "/" else self.path
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}" or path not in types:
+                return self.send_error(404)
+            try:
+                content = export_bytes() if path == "/data.json" else assets[path]
+            except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
+                return self.send_error(503)
+            self.send_response(200)
+            self.send_header("Content-Type", types[path] + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.end_headers()
+            self.wfile.write(content)
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Preview)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["review","snapshot","audit","build","pages","audit-pages"])
+    parser.add_argument("action", choices=["review","snapshot","audit","build","pages","audit-pages","preview"])
     parser.add_argument("--out", type=Path)
     parser.add_argument("--data", type=Path)
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--approved")
     args = parser.parse_args()
     root = Path.cwd()
-    if args.action == "audit":
+    if args.action == "preview":
+        from .paths import state
+        with preview_server(root, args.approved, state()) as server:
+            print("BST http://127.0.0.1:8765/  (Ctrl+C)", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    elif args.action == "audit":
         audit(root,json.loads(args.ledger.read_bytes()),args.out)
     elif args.action in ("pages","audit-pages"):
         from . import paths

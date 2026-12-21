@@ -382,6 +382,30 @@ function shell() {
   );
   return labels[route];
 }
+function setupGuide() {
+  const portal = link("Supercell", "https://developer.brawlstars.com/");
+  portal.referrerPolicy = "no-referrer";
+  const item = (...parts) => el("li", "", ...parts);
+  return el(
+    "details", "setup-guide",
+    el("summary", "", t("Jak śledzić własne konto?", "How do I track my own account?")),
+    el("p", "", t(
+      "To demo używa fikcyjnych danych. Do własnych pomiarów uruchom BST na swoim komputerze. Nigdy nie wpisuj tutaj klucza API.",
+      "This demo uses fictional data. Run BST on your own computer to track real accounts. Never enter an API key here.",
+    )),
+    el("ol", "",
+      item(t("Otwórz README.md w publicznym repozytorium BST. Wykonaj kroki 1 i 2 z OPERATIONS.md, aby zainstalować kolektor.",
+             "Open README.md in the public BST repository. Follow steps 1 and 2 in OPERATIONS.md to install the collector.")),
+      item(t("W portalu ", "Sign in to the "), portal, t(
+        " zaloguj się i utwórz własny klucz dla publicznego adresu IP kolektora.",
+        " developer portal and create a key for your collector’s public IP address.")),
+      item(t("W kroku 3 zapisz klucz w ukrytym monicie Fish poza repozytorium i wpisz tagi do prywatnego players.json.",
+             "In step 3, save the key outside the repository using the hidden Fish prompt and add tags to your private players.json.")),
+      item(t("W kroku 4 pobierz dane i otwórz lokalny podgląd. Krok 5 włącza automatyczne pomiary. Hosting jest opcjonalny.",
+             "In step 4, sync and open the local preview. Step 5 enables scheduled updates. Hosting is optional.")),
+    ),
+  );
+}
 function render() {
   const title = shell();
   document.title = title + " • Brawl Stars Tracker";
@@ -397,6 +421,7 @@ function render() {
       ),
       link("JSON ↓", download),
     ),
+    data.demo && route === "home" ? setupGuide() : "",
     picker(),
     el("h1", "", title),
   );
