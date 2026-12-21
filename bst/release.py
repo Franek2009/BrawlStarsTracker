@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .demo import generate
 from .history import validate
-from .model import require
+from .model import require, tags, encode
 
 ASSETS = "index.html app.js stats.js style.css art.json .nojekyll".split()
 FILES = set(""".gitignore LICENSE README.md DATA.md OPERATIONS.md MIGRATION.md bst/access.py players.example.json
@@ -95,7 +95,7 @@ def audit(root, ledger, out):
 
 def private_config(root):
     cfg = json.loads(contents(root, ["private.json"])["private.json"])
-    require(set(cfg) == {"release","mode"} and cfg["mode"] in ("probe","private"))
+    require(set(cfg) == {"release","mode"} and cfg["mode"] in ("probe","private","pages"))
     require(re.fullmatch("[a-f0-9]{40}",cfg["release"]))
     require(git(root,"ls-tree","HEAD","source").decode().strip() ==
             "160000 commit "+cfg["release"]+"\tsource")
@@ -111,13 +111,67 @@ def split_data(content, limit=24*1024**2):
             **{f"part-{i}.bin":part for i,part in enumerate(chunks)}}
 
 
-def build(root, out, verified=False):
-    cfg = private_config(root)
+def pinned_assets(root, cfg):
     source = root/"source"
     require(git(source,"rev-parse","HEAD").decode().strip()==cfg["release"])
     require(not git(source,"status","--porcelain","--untracked-files=all"))
     require(not git(root,"status","--porcelain","--untracked-files=all"))
-    files = contents(source/"docs", ASSETS)
+    return contents(source/"docs", ASSETS)
+
+
+def pages_payload(root, payload, approval):
+    """Consent names one immutable repository and an exact set of profiles."""
+    require(approval["scope"] == "public-pages-v1")
+    require(re.fullmatch(r"git@github\.com:[A-Za-z0-9-]+/[A-Za-z0-9_-]+-Private\.git", approval["url"]))
+    require(type(approval["repository_id"]) is int and approval["repository_id"] > 0)
+    allowed = set(tags(approval["players"], live=True))
+    require(json.loads(contents(root, ["players.json"])["players.json"]) == {"players":approval["players"]})
+    data = json.loads(payload)
+    validate(data)
+    require(set(data["active"]) == allowed)
+    # Reject duplicate keys, alternate encodings and content outside the projection.
+    require(encode(data).encode() == payload)
+
+
+def pages_files(root, payload=None, approval=None):
+    cfg = private_config(root)
+    require(cfg["mode"] in ("probe","pages"))
+    if cfg["mode"] == "pages":
+        require(approval is not None and payload is not None)
+        pages_payload(root, payload, approval)
+    else:
+        require(payload is None and approval is None)
+        payload = generate()
+    files = pinned_assets(root,cfg)
+    header = b'<meta name="robots" content="noindex, nofollow, noarchive" />'
+    html = files["index.html"]
+    marker = b'<meta charset="utf-8" />'
+    require(html.count(marker)==1)
+    files["index.html"] = html.replace(marker, marker+b"\n  "+header)
+    files["data.json"] = payload
+    return files
+
+
+def audit_pages(root, approval):
+    directory = root/"docs"
+    require(not directory.is_symlink())
+    payload = contents(directory, ["data.json"])["data.json"] if approval is not None else None
+    files = pages_files(root, payload, approval)
+    exact(directory, files)
+    # Verify the committed bytes as well as the working tree, including Git filters.
+    tree = git(root,"ls-tree","-r","-z","HEAD","docs").split(b"\0")[:-1]
+    require(len(tree)==len(files))
+    for row in tree:
+        meta, name = row.split(b"\t",1)
+        mode,kind,oid = meta.split()
+        require(mode==b"100644" and kind==b"blob")
+        require(git(root,"cat-file","blob",oid.decode()) == files[name.decode().removeprefix("docs/")])
+
+
+def build(root, out, verified=False):
+    cfg = private_config(root)
+    require(cfg["mode"] in ("probe","private"))
+    files = pinned_assets(root,cfg)
     if cfg["mode"] == "probe":
         data = generate()
     else:
@@ -131,14 +185,25 @@ def build(root, out, verified=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["review","snapshot","audit","build"])
+    parser.add_argument("action", choices=["review","snapshot","audit","build","pages","audit-pages"])
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--data", type=Path)
     parser.add_argument("--ledger", type=Path)
     parser.add_argument("--approved")
     args = parser.parse_args()
     root = Path.cwd()
     if args.action == "audit":
         audit(root,json.loads(args.ledger.read_bytes()),args.out)
+    elif args.action in ("pages","audit-pages"):
+        from . import paths
+        cfg = private_config(root)
+        approval = json.loads(paths.config("pages-approved").read_bytes()) if cfg["mode"]=="pages" else None
+        if args.action == "audit-pages":
+            audit_pages(root, approval)
+        else:
+            require(args.out is not None and (args.data is None) == (cfg["mode"]=="probe"))
+            payload = args.data.read_bytes() if args.data else None
+            write_new(args.out,pages_files(root,payload,approval))
     elif args.action == "build":
         build(root,args.out,os.getenv("BST_ACCESS_VERIFIED")=="yes" and
               os.getenv("CF_PAGES_BRANCH")=="main")

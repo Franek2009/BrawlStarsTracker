@@ -6,6 +6,8 @@ Nieoficjalna dwujęzyczna aplikacja do śledzenia postępów graczy Brawl Stars.
 
 Publiczne demo GitHub Pages korzysta wyłącznie z generatora Pixel, Vega i Orbit. Adres po uruchomieniu czystego wydania to `https://<właściciel>.github.io/<repozytorium>/`. Ta instrukcja nie potwierdza stanu wdrożenia. Źródła i demonstracja należą do publicznego projektu. Prywatne dane i lista graczy pozostają w oddzielnej instancji. Przed przeniesieniem istniejącej instalacji przeczytaj [procedurę migracji i weryfikacji publikacji](MIGRATION.md).
 
+**GitHub Pages może udostępniać publicznie stronę z prywatnego repozytorium.** W takim wdrożeniu każdy może pobrać cały eksport, także bez logowania. Znacznik noindex ogranicza indeksowanie i nie chroni dostępu. Domyślny tryb probe udostępnia tylko syntetyczny przykład. Zgoda na publikację statystyk musi być osobna i obejmować wszystkich graczy.
+
 ## Start offline
 
 W katalogu projektu na Arch Linuxie z Pythonem 3.11+ i bazą stref czasowych uruchom
@@ -25,7 +27,7 @@ Otwórz [pulpit](http://127.0.0.1:8000/) lub [Pearl](http://127.0.0.1:8000/#pear
 
 ## Przepływ danych
 
-Kolektor Python korzysta wyłącznie z biblioteki standardowej. Każda synchronizacja odczytuje katalog oraz profil i dziennik dla każdego aktywnego tagu. Po walidacji transakcja SQLite zapisuje zmiany i deduplikuje mecze. SQLite pozwala sprawdzić klucze i odtworzyć eksport bez ponownego pobrania. Po ponownej walidacji wyjścia oddzielna usługa publikatora tego samego użytkownika może przenieść wyłącznie data.json do dedykowanej prywatnej kopii Git. GitHub Pages dla demo i Cloudflare Pages z Access dla prywatnej instancji obsługują zwykły HTML, CSS, ES modules i wykresy SVG. [Mapa kodu](docs/CODEBASE_MAP.md) · [Źródła, metodologia, schemat](DATA.md) · [Instalacja, bezpieczeństwo i odzyskiwanie](OPERATIONS.md).
+Kolektor Python korzysta wyłącznie z biblioteki standardowej. Każda synchronizacja odczytuje katalog oraz profil i dziennik dla każdego aktywnego tagu. Po walidacji transakcja SQLite zapisuje zmiany i deduplikuje mecze. SQLite pozwala sprawdzić klucze i odtworzyć eksport bez ponownego pobrania. Po ponownej walidacji wyjścia oddzielna usługa publikatora tego samego użytkownika może przenieść wyłącznie data.json do dedykowanej prywatnej kopii Git. Obie instancje mogą korzystać z GitHub Pages z osobnych repozytoriów. Frontend używa HTML, CSS, ES modules i wykresów SVG. Cloudflare Pages z Access pozostaje opcjonalnym wariantem. [Mapa kodu](docs/CODEBASE_MAP.md) · [Źródła, metodologia, schemat](DATA.md) · [Instalacja, bezpieczeństwo i odzyskiwanie](OPERATIONS.md).
 
 ## Wdrożenie użytkownika
 
@@ -35,7 +37,7 @@ Kolektor Python korzysta wyłącznie z biblioteki standardowej. Każda synchroni
 
 Zaloguj się do [portalu deweloperskiego Supercell](https://developer.brawlstars.com/), przejdź do zarządzania kluczami i utwórz klucz dla swojego kolektora. W formularzu dozwolonych IP podaj publiczny adres wyjściowy połączenia, z którego działa kolektor. Sprawdź aktualne wymagania adresacji w zalogowanym formularzu. Publiczna dokumentacja dostępna podczas przeglądu nie pozwalała potwierdzić dokładnych limitów pól ani formatów adresów. Przy dynamicznym IP aktualizacja uprawnień lub nowy klucz może być konieczny po zmianie adresu. Wspólny klucz ujawniałby uprawnienia wszystkim odbiorcom, ułatwiał nadużycia i powodował współdzielenie limitów.
 
-W [players.example.json](players.example.json) znajdują się celowo nieprodukcyjne identyfikatory. Utwórz prywatny plik players.json opisany w [OPERATIONS.md](OPERATIONS.md), wpisując własne tagi. Dodawanie i usuwanie graczy polega na zmianie tablicy players. Pierwsze uruchomienie wykonaj ręcznie, bez publikatora. Przed włączeniem hostingu sprawdź zgody i reguły Access.
+W [players.example.json](players.example.json) znajdują się celowo nieprodukcyjne identyfikatory. Utwórz prywatny plik players.json opisany w [OPERATIONS.md](OPERATIONS.md), wpisując własne tagi. Dodawanie i usuwanie graczy polega na zmianie tablicy players. Pierwsze uruchomienie wykonaj ręcznie, bez publikatora. Przed włączeniem hostingu wybierz wariant w MIGRATION.md i sprawdź zgody na udostępnianie danych.
 
 ## Polecenia lokalne
 

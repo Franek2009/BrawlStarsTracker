@@ -179,13 +179,13 @@ Eksport nie odtwarza ostatniego prywatnego pakietu ani czasu checked. Nie cofaj 
 
 Monitoruj wolne miejsce. Pełny JSON ma limit 64 MiB i jest wczytywany do pamięci. Przy aktywnym kontrolerze MemoryMax=768M może zostać osiągnięty wcześniej. Przed osiągnięciem limitów trzeba podzielić eksport na okresy i przetestować urządzenia docelowe.
 
-## 7. Prywatna publikacja po odbiorze Access
+## 7. Publikacja do prywatnego repozytorium
 
-Najpierw wykonaj procedurę z [MIGRATION.md](MIGRATION.md). Wysyłka jest domyślnie wyłączona. Stare ustawienie github-url nie aktywuje wersji v2. Nie włączaj obydwu publikatorów równolegle. Wyłączenie starego publikatora wymaga osobnego uzgodnionego przełączenia.
+Najpierw wykonaj procedurę z [MIGRATION.md](MIGRATION.md). Wybierz dokładnie jeden tryb. GitHub Pages wymaga świadomej zgody na stronę dostępną publicznie oraz pliku pages-approved. Opcjonalny Cloudflare wymaga zweryfikowanego Access i pliku access-verified. Tryb probe blokuje automatyczną publikację rzeczywistych danych. Wysyłka jest domyślnie wyłączona. Stare ustawienie github-url nie aktywuje wersji v2. Nie włączaj obydwu publikatorów równolegle. Wyłączenie starego publikatora wymaga osobnego uzgodnionego przełączenia.
 
 - Użyj dedykowanej kopii prywatnego repozytorium w ~/.local/share/bst-publish/repo z rzeczywistym katalogiem .git i czystą gałęzią main. Ustaw dedykowany klucz SSH z dostępem tylko do prywatnego repozytorium, sprawdź known_hosts oraz brak reguł przekierowujących URL i dodatkowych hooków. Nie zmieniaj globalnej tożsamości Git. Publikator nie inicjalizuje repozytoriów ani nie aktualizuje kodu.
 - Wymagany jest dodatkowy, osobny token GitHub ograniczony do metadanych jednego repozytorium, bez prawa zapisu. Jako właściciel powtórz krok 3 w prywatnym Fish z nazwą funkcji bst_write_visibility i ścieżką visibility-token zamiast api-token. Plik 0600 otrzymuje przez LoadCredential wyłącznie publikator. Zawartość nigdy nie trafia do Git. Przed wysyłką usługa wymaga jednoznacznego potwierdzenia prywatności i zgodności nazwy w metadanych GitHub. Brak potwierdzenia blokuje wysyłkę. Zmiana widoczności już po kontroli pozostaje zagrożeniem, dlatego ogranicz role administratorów.
-- Plik private-url musi wskazywać zatwierdzone repozytorium z końcówką -Private.git. Plik access-verified jest ręcznym potwierdzeniem zakończenia testów dla dokładnie tego adresu. Nie wykrywa późniejszej zmiany reguł Cloudflare. Przed aktywacją upewnij się, że HEAD odpowiada zaakceptowanej podstawie po stronie prywatnej i plik data.json jest śledzony. Zastąp OWNER i PROJECT. Wykonaj tylko po autoryzacji.
+- Plik private-url musi wskazywać zatwierdzone repozytorium z końcówką -Private.git. Tylko w trybie Cloudflare plik access-verified jest ręcznym potwierdzeniem zakończenia testów dla dokładnie tego adresu. Nie wykrywa późniejszej zmiany reguł Cloudflare. Przed aktywacją upewnij się, że HEAD odpowiada zaakceptowanej podstawie po stronie prywatnej i odpowiedni plik eksportu jest śledzony (docs/data.json dla GitHub Pages, data.json dla Cloudflare). Zastąp OWNER i PROJECT. Wykonaj tylko po autoryzacji.
 
 ```fish
 cd ~/.local/share/bst-publish/repo
@@ -196,7 +196,6 @@ and git rev-parse --verify HEAD >? .git/bst-approved
 and begin
     umask 077
     builtin printf '%s\n' 'git@github.com:OWNER/PROJECT-Private.git' >? ~/.config/bst/private-url
-    and cp -n ~/.config/bst/private-url ~/.config/bst/access-verified
 end
 ```
 
@@ -209,7 +208,7 @@ and test ! -e ~/.config/bst/private-url
 
 Jeśli cel istnieje, ręcznie rozwiąż konflikt. Nie przerwie to rozpoczętej wysyłki. Po zmianie polityki lub domeny wycofaj też access-verified i powtórz testy. Po otrzymaniu ponownej zgody przywróć private-url z kopii.
 
-Publikator dopuszcza tylko data.json, sprawdza poprawność schematu, stan Git i kotwicę. Nie tworzy commita dla identycznych bajtów. Przy błędzie zachowuje lokalny commit i .git/bst-pending. Nie zmieniaj wtedy celu. Po naprawie ponów bez pobierania danych
+Publikator dopuszcza tylko właściwy dla danego trybu plik eksportu, sprawdza poprawność schematu, stan Git i kotwicę. Nie tworzy commita dla identycznych bajtów. Przy błędzie zachowuje lokalny commit i .git/bst-pending. Nie zmieniaj wtedy celu. Po naprawie ponów bez pobierania danych
 
 ```fish
 systemctl --user start bst-publish.service

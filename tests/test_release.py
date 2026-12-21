@@ -125,3 +125,82 @@ class Release(unittest.TestCase):
         files = release.split_data(content, 20)
         count = json.loads(files["data.json"])["parts"]
         self.assertEqual(gzip.decompress(b"".join(files[f"part-{i}.bin"] for i in range(count))),content)
+
+    def test_pages_projection_and_sync(self):
+        from contextlib import chdir
+        from bst import publish
+        from bst.model import encode
+        root = self.root / "private"
+        root.mkdir()
+        git(root,"init","-b","main")
+        source = root/"source"
+        release.write_new(source,release.check_snapshot(PROJECT))
+        git(source,"init","-b","main")
+        revision=commit(source)
+        cfg=root/"private.json"
+        cfg.write_text(json.dumps({"release":revision,"mode":"probe"}))
+        commit(root)
+        probe=release.pages_files(root)
+        self.assertIn(b"noindex",probe["index.html"])
+        self.assertNotIn(b"noindex",(source/"docs/index.html").read_bytes())
+        self.assertEqual(set(probe),set(release.ASSETS)|{"data.json"})
+        self.assertTrue(json.loads(probe["data.json"])["demo"])
+        with self.assertRaises(ValueError):
+            release.pages_files(root,b"{}")
+        cfg.write_text(json.dumps({"release":revision,"mode":"pages"}))
+        players=["#PYQ","#LGR","#RLY"]
+        approval={"scope":"public-pages-v1","url":"git@github.com:example/demo-Private.git",
+                  "repository_id":234,"players":players}
+        (root/"players.json").write_text(json.dumps({"players":players}))
+        commit(root)
+        fake=probe["data.json"].decode()
+        for i,tag in enumerate(players,1):
+            fake=fake.replace(f"#DEMO0{i}",tag)
+        data=json.loads(fake)
+        data["demo"]=False
+        live=encode(data).encode()
+        with self.assertRaises(ValueError):
+            release.pages_files(root,live)
+        with self.assertRaises(ValueError):
+            release.pages_files(root,live,dict(approval,players=players[:2]))
+        with self.assertRaises(ValueError):
+            release.build(root,self.out,True)
+        files=release.pages_files(root,live,approval)
+        release.write_new(root/"docs",files)
+        anchor=commit(root)
+        (root/".git/bst-approved").write_text(anchor)
+        release.audit_pages(root,approval)
+        self.assertEqual(set(files),set(probe))
+        self.assertFalse(any(f in files for f in ["players.json","private.json","history.sqlite","api-token"]))
+        (root/"docs/extra.txt").write_text("extra")
+        with self.assertRaises(ValueError):
+            release.audit_pages(root,approval)
+        (root/"docs/extra.txt").unlink()
+        data["history"][-1]["players"][0]["trophies"] += 1
+        self.out.write_bytes(encode(data).encode())
+        attempts=[]
+        def receive(sha):
+            release.audit_pages(root,approval)
+            attempts.append(sha)
+            if len(attempts)==1:
+                raise ConnectionError
+        with chdir(root):
+            with self.assertRaises(ConnectionError):
+                publish.publish(self.out,receive,file="docs/data.json",approval=approval)
+            publish.publish(self.out,receive,file="docs/data.json",approval=approval)
+            publish.publish(self.out,receive,file="docs/data.json",approval=approval)
+        self.assertEqual(len(attempts),2)
+        self.assertEqual(attempts[0],attempts[1])
+        self.assertEqual(git(root,"diff","--name-only",anchor,"HEAD"),"docs/data.json")
+
+    def test_destination_id(self):
+        from bst import publish
+        with patch.object(publish,"os") as system, patch.object(publish.http.client,"HTTPSConnection") as https:
+            system.environ={"CREDENTIALS_DIRECTORY":str(self.root)}
+            (self.root/"visibility").write_text("synthetic-offline-only")
+            response=https.return_value.getresponse.return_value
+            response.status=200
+            response.read.return_value=b'{"id":321,"private":true,"visibility":"private","full_name":"example/demo-Private"}'
+            with self.assertRaises(ValueError):
+                publish.verify_private("git@github.com:example/demo-Private.git",123)
+            publish.verify_private("git@github.com:example/demo-Private.git",321)

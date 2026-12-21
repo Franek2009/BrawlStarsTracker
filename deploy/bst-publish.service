@@ -1,7 +1,8 @@
 [Unit]
 Description=BST opt-in publication
 ConditionPathExists=%h/.config/bst/private-url
-ConditionPathExists=%h/.config/bst/access-verified
+ConditionPathExists=|%h/.config/bst/access-verified
+ConditionPathExists=|%h/.config/bst/pages-approved
 OnFailure=bst-alert@%n.service
 
 [Service]
